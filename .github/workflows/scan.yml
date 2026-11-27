@@ -1,0 +1,70 @@
+name: EV scan
+
+on:
+  schedule:
+    # Times are UTC. In winter (EST) these are 11:37 am and 5:43 pm ET daily,
+    # plus 2:47 pm ET on Sundays for the late NFL games. One hour later in summer.
+    - cron: "37 16 * * *"
+    - cron: "43 22 * * *"
+    - cron: "47 19 * * 0"
+  workflow_dispatch: {}      # "Run workflow" button for a scan on demand
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: ev-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The database (price history, results, closing-line grades) carries over between runs.
+      - name: Restore database
+        uses: actions/cache/restore@v4
+        with:
+          path: ev_data
+          key: ev-db-${{ github.run_id }}
+          restore-keys: ev-db-
+
+      - name: Scan
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BOARD_URL: ${{ vars.BOARD_URL }}
+        run: |
+          if [ -z "$ODDSPAPI_KEY" ]; then echo "::error::Add the ODDSPAPI_KEY secret (Settings > Secrets and variables > Actions)"; exit 1; fi
+          python evscan.py scan || echo "::warning::scan stopped early; publishing the last board"
+          python evscan.py report
+
+      - name: Save database
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ev_data
+          key: ev-db-${{ github.run_id }}
+
+      - name: Prepare page
+        run: |
+          mkdir -p site
+          sed 's#<head>#<head><meta name="robots" content="noindex,nofollow">#' ev_data/board.html > site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

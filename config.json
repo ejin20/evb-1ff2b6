@@ -1,0 +1,55 @@
+{
+  "api_key": "",
+  "leagues": [
+    {
+      "name": "NFL",
+      "sport_id": 14,
+      "tournament_id": 31,
+      "source_name": "USA / NFL"
+    },
+    {
+      "name": "NBA",
+      "sport_id": 11,
+      "tournament_id": 132,
+      "source_name": "USA / NBA"
+    },
+    {
+      "name": "NCAAB",
+      "sport_id": 11,
+      "tournament_id": 648,
+      "source_name": "USA / NCAA, Regular Season"
+    }
+  ],
+  "sharp_books": [
+    "pinnacle"
+  ],
+  "target_books": [
+    "draftkings"
+  ],
+  "devig_method": "multiplicative",
+  "min_edge": 0.02,
+  "suspicious_edge": 0.1,
+  "min_decimal_odds": 1.2,
+  "max_decimal_odds": 6.0,
+  "hours_ahead": 48,
+  "min_minutes_before_start": 5,
+  "min_sharp_books": 1,
+  "max_sharp_vig": 0.1,
+  "low_sharp_limit": 500,
+  "include_player_props": true,
+  "bankroll": 1000,
+  "kelly_multiplier": 0.25,
+  "max_stake_pct": 0.02,
+  "fees": {
+    "kalshi": {
+      "type": "kalshi_taker",
+      "rate": 0.07
+    }
+  },
+  "monthly_request_budget": 250,
+  "request_reserve": 10,
+  "metadata_refresh_days": 7,
+  "grade_max_fixtures": 60,
+  "db_path": "ev_data/ev.sqlite",
+  "board_path": "ev_data/board.html"
+}
