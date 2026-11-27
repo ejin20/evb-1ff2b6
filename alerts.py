@@ -63,7 +63,7 @@ def format_alert(r: Dict[str, Any]) -> Dict[str, str]:
             f"(fair {em.fmt_american(1 / r['last_fair_p'])})\n"
             f"{game_label(r)} · {local_time(r.get('start'))}\n"
             f"Suggested stake ${int(r.get('stake') or 0)} · board ID {r['flag_id']}")
-    return {"title": title, "body": body, "click": (r.get("betslip") or "").replace("#", "%23")}
+    return {"title": title, "body": body, "click": engine.fix_link(r.get("betslip")) or ""}
 
 
 def notify_new_bets(cfg: Dict[str, Any], rows: List[Dict[str, Any]], max_each: int = 6) -> List[str]:

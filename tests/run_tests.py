@@ -123,8 +123,12 @@ def test_arbs():
 def test_links_and_stale():
     print("links and stale prices")
     u = "https://sportsbook.draftkings.com/event/1?outcomes=0QA392437665#2380418947_13L92483Q1205098879Q20"
-    check("'#' in a bet link is encoded so the book gets the whole bet ID",
-          engine.fix_link(u) == u.replace("#", "%23") and "#" not in engine.fix_link(u))
+    check("'#' in a DraftKings bet link is encoded so DK gets the whole bet ID",
+          engine.fix_link(u) == u.replace("#", "%23"))
+    check("old-style DraftKings IDs (0ML) open the game page",
+          engine.fix_link("https://sportsbook.draftkings.com/event/9?outcomes=0ML87387249_1") == "https://sportsbook.draftkings.com/event/9")
+    o = "https://sportsbook.fanduel.com/addToBetslip?id=12#34"
+    check("'#' in other books' bet links is encoded", engine.fix_link(o) == o.replace("#", "%23"))
     check("links without '#' are unchanged", engine.fix_link("https://x/e?outcomes=0ML1_3") == "https://x/e?outcomes=0ML1_3")
     m = engine.parse_markets(mock_server.MARKETS)
     now = datetime.now(timezone.utc)

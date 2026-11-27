@@ -131,10 +131,14 @@ def parse_odds_payload(payload: Any, book: str) -> Tuple[Dict[str, Dict], Dict[s
 
 
 def fix_link(url: Optional[str]) -> Optional[str]:
-    """Some sportsbook bet IDs contain '#'. Left as is, a browser treats the rest of the ID as a
-    page anchor and the book gets half the ID ("this bet no longer exists"). Encode it."""
-    if not url or "#" not in url:
+    """Make a bet-slip link that opens the bet.
+    - '#' in a bet ID is encoded, or the browser cuts the ID there ("this bet no longer exists").
+    - DraftKings' old-style IDs (outcomes=0ML...) are rejected by DraftKings, so those open the
+      game page instead, where the bet is one tap away. New-style IDs (0QA...) work as bet slips."""
+    if not url:
         return url
+    if "draftkings.com/event/" in url and "outcomes=0ML" in url:
+        return url.split("?", 1)[0]
     return url.replace("#", "%23")
 
 
