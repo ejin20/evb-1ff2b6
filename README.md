@@ -111,7 +111,7 @@ The code was built from OddsPapi's public v4 documentation (read 2026-11-11) and
 
 ## Cloud scans (GitHub Actions)
 
-`.github/workflows/scan.yml` runs a scan on GitHub's servers twice a day (11:37 am and 5:43 pm ET, plus 2:47 pm ET on Sundays) and publishes the board to this repo's GitHub Pages site. Run it anytime from the Actions tab with **Run workflow**.
+`.github/workflows/scan.yml` runs on GitHub's servers and publishes the board to this repo's GitHub Pages site. GitHub starts scheduled jobs late or skips them, so the workflow tries every hour from about 10 am to 9 pm ET, and `cloud_due.py` lets only the first try after each slot scan: 11:30 am and 5:30 pm ET, plus 2:45 pm ET on Sundays. A slot stays open for 5 hours. Every other try stops at once and uses no requests. Run a scan anytime from the Actions tab with **Run workflow**; a run started by hand always scans.
 
 - Secrets (Settings > Secrets and variables > Actions > Secrets): `ODDSPAPI_KEY` (required), `NTFY_TOPIC` (phone alerts).
 - Variable (same page, Variables tab): `BOARD_URL`, the Pages address, so the "more bets" alert opens the board.
