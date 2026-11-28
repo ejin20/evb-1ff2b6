@@ -64,7 +64,7 @@ DEFAULT_CONFIG = {
     "bonus_amount": 25,
     "likely_min_prob": 0.55,
     "likely_max_prob": 0.93,
-    "promo_min_decimal": 1.5,
+    "promo_min_decimal": 1.2,
     "promo_max_decimal": 11.0,
     "include_player_props": True,
     "prop_reliable_sharp_vig": 0.065,
@@ -369,6 +369,17 @@ def cmd_scan(args, cfg, store) -> int:
                                                int(q.active), None if q.main_line is None else int(q.main_line),
                                                q.changed_at))
     store.add_prices(price_rows)
+    # player names, so the boost checker can label props that weren't flagged
+    names = {}
+    for fx_map in quotes.values():
+        for mk in fx_map.values():
+            for outs in mk.values():
+                for players in outs.values():
+                    for pk, q in players.items():
+                        if pk != "0" and q.player_name:
+                            names[str(pk)] = q.player_name
+    old_names = store.kv_get("player_names") or {}
+    store.kv_set("player_names", names if len(old_names) > 20000 else {**old_names, **names})
     store.add_fair((scan_id, ts, fl.fixture_id, fl.market_id, oid, fl.player_key, p, len(fl.sharp_books), fl.sharp_vig)
                    for fl in fair.values() for oid, p in zip(fl.outcome_ids, fl.probs))
     store.clear_live()

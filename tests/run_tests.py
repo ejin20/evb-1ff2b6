@@ -254,7 +254,7 @@ def test_end_to_end():
         pb = (1 / 2.75) / (1 / 1.5 + 1 / 2.75)
         conv = {(r["fixture_id"], r["outcome_id"]): r["conv"] for r in dk}
         check("promo pool: DraftKings game lines with fair_p x profit",
-              set(conv) == {("idA", 111), ("idA", 112), ("idB", 112)} and close(conv[("idB", 112)], pb * 1.8)
+              set(conv) == {("idA", 111), ("idA", 112), ("idB", 111), ("idB", 112)} and close(conv[("idB", 112)], pb * 1.8)
               and close(conv[("idA", 112)], (1 - p1) * 1.2), conv)
         check("promo pool leaves out props, started games and low-confidence markets",
               all(r["player_key"] == "0" and r["fixture_id"] not in ("idC", "idD") for r in bd["promos"]))
@@ -277,6 +277,14 @@ def test_end_to_end():
         check("board embeds no API key", mock_server.KEY not in board)
         data0 = json.loads(board.split("const D=", 1)[1].split(";\nconst $=", 1)[0])
         soft = {d["book"]: d for d in data0["softness"]}
+        bz = data0["boosts"]
+        check("boost checker lists the main book's bets with fair chances",
+              bz["book"] == "draftkings" and len(bz["legs"]) > 0 and all(0 < x[2] < 1 for x in bz["legs"]), bz.get("book"))
+        check("boost checker includes game lines and props",
+              any(x[5] == 0 for x in bz["legs"]) and any(x[5] == 1 for x in bz["legs"]))
+        check("boost checker labels props with the player's name",
+              all(not x[1].startswith("Player ") for x in bz["legs"] if x[5]), [x[1] for x in bz["legs"] if x[5]][:3])
+        check("board has a Boosts tab and a shortest-odds promo filter", 'data-t="boosts"' in board and 'id="pn"' in board)
         check("book softness covers the target books", {"draftkings", "fanduel"} <= set(soft), list(soft))
         p1 = (1 / 1.909) / (1 / 1.909 + 1 / 1.990)
         fd = sorted([p1 * 1.85 - 1, (1 - p1) * 2.00 - 1])
