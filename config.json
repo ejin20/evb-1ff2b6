@@ -51,5 +51,6 @@
   "metadata_refresh_days": 7,
   "grade_max_fixtures": 60,
   "db_path": "ev_data/ev.sqlite",
-  "board_path": "ev_data/board.html"
+  "board_path": "ev_data/board.html",
+  "alert_props": true
 }
