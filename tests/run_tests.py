@@ -395,6 +395,37 @@ def test_budget_guard():
 
 ML, TOT = mock_server.ML, mock_server.TOT
 
+def test_line_moves():
+    print("line moves (book behind the sharp line)")
+    from datetime import datetime, timedelta, timezone
+    from engine import Quote, fair_lines, find_flags
+    now = datetime(2026, 11, 28, 18, 0, tzinfo=timezone.utc)
+    iso = lambda d: d.isoformat().replace("+00:00", "Z")
+    start = iso(now + timedelta(hours=5))
+    fixtures = {"F": {"start_time": start}}
+    markets = {101: {"player_prop": False, "outcomes": {1: "1", 2: "2"}, "type": "moneyline"}}
+    def quotes(dk_changed, pin_changed):
+        return {"pinnacle": {"F": {101: {1: {"0": Quote(1.80, changed_at=iso(pin_changed), max_stake=5000)},
+                                          2: {"0": Quote(2.10, changed_at=iso(pin_changed), max_stake=5000)}}}},
+                "draftkings": {"F": {101: {1: {"0": Quote(1.95, changed_at=iso(dk_changed))},
+                                            2: {"0": Quote(1.87, changed_at=iso(dk_changed))}}}}}
+    cfg = {"target_books": ["draftkings"], "min_edge": 0.01}
+    q = quotes(now - timedelta(hours=2), now - timedelta(minutes=20))
+    fair = fair_lines(q, markets, ["pinnacle"])
+    p1 = fair[("F", 101, "0")].probs[0]
+    f1 = [f for f in find_flags(q, fair, fixtures, cfg, now, prev_fair={("F", 101, 1, "0"): p1 - 0.03}) if f.outcome_id == 1]
+    check("flags a bet when the sharp book moved toward it after the book's last update",
+          f1 and "hasn't changed its price in 2 hours" in f1[0].lag_note, f1 and f1[0].lag_note)
+    f2 = [f for f in find_flags(q, fair, fixtures, cfg, now, prev_fair={("F", 101, 1, "0"): p1 + 0.03}) if f.outcome_id == 1]
+    check("no line-move flag when the sharp book moved away from the bet", f2 and not f2[0].lag_note)
+    q3 = quotes(now - timedelta(minutes=5), now - timedelta(minutes=20))
+    f3 = [f for f in find_flags(q3, fair_lines(q3, markets, ["pinnacle"]), fixtures, cfg, now,
+                                prev_fair={("F", 101, 1, "0"): p1 - 0.03}) if f.outcome_id == 1]
+    check("no line-move flag when the book updated after the sharp move", f3 and not f3[0].lag_note)
+    f4 = [f for f in find_flags(q, fair, fixtures, cfg, now) if f.outcome_id == 1]
+    check("no line-move flag without a previous scan to compare", f4 and not f4[0].lag_note)
+
+
 if __name__ == "__main__":
     test_math()
     test_engine_parsing()
@@ -404,6 +435,7 @@ if __name__ == "__main__":
     test_grouping()
     test_end_to_end()
     test_budget_guard()
+    test_line_moves()
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:
         print("Failed: " + "; ".join(FAILED))

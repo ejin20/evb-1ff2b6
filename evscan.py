@@ -48,6 +48,7 @@ DEFAULT_CONFIG = {
     "hours_ahead": 48,
     "min_minutes_before_start": 5,
     "stale_hours": 6,
+    "lag_min_move": 0.01,
     "min_sharp_books": 1,
     "max_sharp_vig": 0.10,
     "low_sharp_limit": 500,
@@ -351,7 +352,7 @@ def cmd_scan(args, cfg, store) -> int:
 
     fair = engine.fair_lines(quotes, markets, cfg["sharp_books"], cfg["devig_method"],
                              float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
-    flags = engine.find_flags(quotes, fair, fixtures, cfg, now)
+    flags = engine.find_flags(quotes, fair, fixtures, cfg, now, prev_fair=store.last_fair())
     for f in fixtures.values():
         f["league"] = league_of.get(f["tournament_id"])
     arbs = engine.find_arbs(quotes, markets, fixtures, cfg, now)
@@ -393,7 +394,8 @@ def cmd_scan(args, cfg, store) -> int:
             "market_type": meta.get("type"), "handicap": meta.get("handicap"), "period": meta.get("period"),
             "player_name": q.player_name, "ts": ts, "price": f.price, "fair_p": f.fair_p, "edge": f.edge,
             "stake": f.stake, "sharp_books": ",".join(f.sharp_books), "sharp_vig": f.sharp_vig,
-            "sharp_limit": f.sharp_limit, "suspicious": int(f.suspicious), "betslip": f.link})
+            "sharp_limit": f.sharp_limit, "suspicious": int(f.suspicious), "betslip": f.link,
+            "lag_note": f.lag_note})
     store.commit()
     store.finish_scan(scan_id, requests=budget.run_used, fixtures=len(fixtures), prices=len(price_rows),
                       flags=len(flags), note="; ".join(errors)[:500] or None)
@@ -421,7 +423,8 @@ def cmd_scan(args, cfg, store) -> int:
         fx = fixtures.get(f.fixture_id, {})
         print(f"    {f.edge:+.1%}  {f.book:<10} {em.fmt_american(f.price):>5}  fair {em.fmt_american(1 / f.fair_p):>5}"
               f"  {bet_text(f, markets.get(f.market_id) or {}, fx, names.get(str(f.player_key)))}"
-              f"  ({fx.get('p1_name') or fx.get('p1_id')} v {fx.get('p2_name') or fx.get('p2_id')})")
+              f"  ({fx.get('p1_name') or fx.get('p1_id')} v {fx.get('p2_name') or fx.get('p2_id')})"
+              + ("  [BOOK BEHIND: sharp line moved]" if f.lag_note else ""))
     to_alert = good_bets if not cfg.get("alert_low_confidence") else [f for f in flags if not f.suspicious]
     if not cfg.get("alert_props"):
         to_alert = [f for f in to_alert if f.player_key == "0"]   # props stay off alerts until they prove out

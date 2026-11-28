@@ -44,6 +44,7 @@ class Flag:
     suspicious: bool
     reasons: List[str] = field(default_factory=list)
     link: Optional[str] = None
+    lag_note: str = ""    # set when the sharp book moved toward this bet and the book hasn't caught up
 
 
 @dataclass
@@ -56,6 +57,7 @@ class FairLine:
     sharp_books: List[str]
     sharp_vig: float          # average overround of the sharp books used
     sharp_limit: Optional[float]
+    sharp_changed: Optional[datetime] = None   # latest time a sharp price in this market changed
 
 
 def parse_iso(s: Optional[str]) -> Optional[datetime]:
@@ -211,7 +213,7 @@ def fair_lines(quotes: Dict[str, Dict], markets: Dict[int, Dict], sharp_books: L
                         continue  # self-arbitrage or absurd margin: stale or mismatched data
                     probs = em.devig(prices, method)
                     key = (fid, mid, pk)
-                    c = collected.setdefault(key, {"outcome_ids": outcome_ids, "sets": [], "books": [], "vigs": [], "limits": []})
+                    c = collected.setdefault(key, {"outcome_ids": outcome_ids, "sets": [], "books": [], "vigs": [], "limits": [], "changed": []})
                     if c["outcome_ids"] != outcome_ids:
                         continue
                     c["sets"].append(probs)
@@ -220,17 +222,22 @@ def fair_lines(quotes: Dict[str, Dict], markets: Dict[int, Dict], sharp_books: L
                     lims = [q.max_stake for q in qs if q.max_stake is not None]
                     if lims:
                         c["limits"].append(min(lims))
+                    c["changed"] += [t for t in (parse_iso(q.changed_at) for q in qs if q.changed_at) if t]
     out: Dict[Tuple[str, int, str], FairLine] = {}
     for key, c in collected.items():
         probs = em.combine_fair(c["sets"])
         out[key] = FairLine(fixture_id=key[0], market_id=key[1], player_key=key[2], outcome_ids=c["outcome_ids"],
                             probs=probs, sharp_books=c["books"], sharp_vig=sum(c["vigs"]) / len(c["vigs"]),
-                            sharp_limit=max(c["limits"]) if c["limits"] else None)
+                            sharp_limit=max(c["limits"]) if c["limits"] else None,
+                            sharp_changed=max(c["changed"]) if c["changed"] else None)
     return out
 
 
 def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLine],
-               fixtures: Dict[str, Dict], cfg: Dict[str, Any], now: Optional[datetime] = None) -> List[Flag]:
+               fixtures: Dict[str, Dict], cfg: Dict[str, Any], now: Optional[datetime] = None,
+               prev_fair: Optional[Dict[Tuple[str, int, int, str], float]] = None) -> List[Flag]:
+    """prev_fair: fair chances from the previous scan, keyed (fixture, market, outcome, player_key),
+    used to spot bets where the sharp book moved toward the bet and the book hasn't updated."""
     now = now or datetime.now(timezone.utc)
     min_edge = float(cfg.get("min_edge", 0.02))
     suspicious_edge = float(cfg.get("suspicious_edge", 0.10))
@@ -243,6 +250,8 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
     bankroll = float(cfg.get("bankroll", 1000))
     kelly_mult = float(cfg.get("kelly_multiplier", 0.25))
     max_pct = float(cfg.get("max_stake_pct", 0.02))
+    lag_move = float(cfg.get("lag_min_move", 0.01))
+    prev_fair = prev_fair or {}
     flags: List[Flag] = []
     for book in cfg.get("target_books", []):
         for fid, mkts in (quotes.get(book) or {}).items():
@@ -273,6 +282,14 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                         stale = stale_h is not None and stale_h > float(cfg.get("stale_hours", 6))
                         if stale:
                             reasons.append(f"{book}'s price hasn't changed in {stale_h:.0f} hours: it may have been pulled")
+                        lag_note = ""
+                        prev = prev_fair.get((fid, mid, oid, pk))
+                        if (not stale and prev is not None and p - prev >= lag_move and ch is not None
+                                and fl.sharp_changed is not None and fl.sharp_changed > ch + timedelta(minutes=10)):
+                            mins = (now - ch).total_seconds() / 60
+                            since = f"{mins / 60:.0f} hours" if mins >= 90 else f"{mins:.0f} minutes"
+                            lag_note = (f"{fl.sharp_books[0]} moved toward this bet ({prev:.0%} to {p:.0%} since the "
+                                        f"last scan), but {book} hasn't changed its price in {since}")
                         if edge > suspicious_edge:
                             reasons.append(f"edge above {suspicious_edge:.0%}: check the line matches before betting")
                         if fl.sharp_limit is not None and fl.sharp_limit < float(cfg.get("low_sharp_limit", 500)):
@@ -282,7 +299,8 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                             price=eff, quoted_price=q.price, fair_p=p, edge=edge,
                             stake=em.suggested_stake(p, eff, bankroll, kelly_mult, max_pct),
                             sharp_books=fl.sharp_books, sharp_vig=fl.sharp_vig, sharp_limit=fl.sharp_limit,
-                            suspicious=edge > suspicious_edge or stale, reasons=reasons, link=q.betslip or q.link))
+                            suspicious=edge > suspicious_edge or stale, reasons=reasons, link=q.betslip or q.link,
+                            lag_note=lag_note))
     flags.sort(key=lambda f: f.edge, reverse=True)
     return flags
 

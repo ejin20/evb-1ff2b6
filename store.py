@@ -48,6 +48,9 @@ class Store:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(flags)")}
+        if "lag_note" not in cols:
+            self.db.execute("ALTER TABLE flags ADD COLUMN lag_note TEXT")
         self.db.commit()
 
     # ---------------------------------------------------------- key/value cache
@@ -116,15 +119,23 @@ class Store:
             self.db.execute("""INSERT INTO flags(fixture_id, market_id, outcome_id, player_key, book, market_name,
                    outcome_name, market_type, handicap, period, player_name, first_ts, first_price, first_fair_p,
                    first_edge, stake, last_ts, last_price, last_fair_p, last_edge, seen_count, live, sharp_books,
-                   sharp_vig, sharp_limit, suspicious, betslip)
+                   sharp_vig, sharp_limit, suspicious, betslip, lag_note)
                    VALUES (:fixture_id,:market_id,:outcome_id,:player_key,:book,:market_name,:outcome_name,
                    :market_type,:handicap,:period,:player_name,:ts,:price,:fair_p,:edge,:stake,:ts,:price,:fair_p,
-                   :edge,1,1,:sharp_books,:sharp_vig,:sharp_limit,:suspicious,:betslip)""", f)
+                   :edge,1,1,:sharp_books,:sharp_vig,:sharp_limit,:suspicious,:betslip,:lag_note)""", {"lag_note": "", **f})
         else:
             self.db.execute("""UPDATE flags SET last_ts=:ts, last_price=:price, last_fair_p=:fair_p, last_edge=:edge,
                    seen_count=seen_count+1, live=1, sharp_books=:sharp_books, sharp_vig=:sharp_vig,
-                   sharp_limit=:sharp_limit, suspicious=:suspicious, betslip=:betslip WHERE flag_id=:flag_id""",
-                            {**f, "flag_id": row["flag_id"]})
+                   sharp_limit=:sharp_limit, suspicious=:suspicious, betslip=:betslip, lag_note=:lag_note
+                   WHERE flag_id=:flag_id""", {"lag_note": "", **f, "flag_id": row["flag_id"]})
+
+    def last_fair(self) -> Dict[tuple, float]:
+        """Fair chances from the most recent scan in the database."""
+        row = self.db.execute("SELECT MAX(scan_id) FROM fair").fetchone()
+        if not row or row[0] is None:
+            return {}
+        return {(r[0], r[1], r[2], r[3]): r[4] for r in self.db.execute(
+            "SELECT fixture_id, market_id, outcome_id, player_key, fair_p FROM fair WHERE scan_id=?", (row[0],))}
 
     def clear_live(self) -> None:
         self.db.execute("UPDATE flags SET live=0 WHERE live=1")

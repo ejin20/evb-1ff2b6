@@ -428,14 +428,16 @@ function draw(){
  const rows=D.board.filter(r=>(!b||r.book===b)&&(!l||r.league===l)&&kindOk(r)&&r.last_edge>=me&&(ss||!r.suspicious)&&(sc||!lowConf(r)));
  const hiddenG=groupRows(D.board.filter(r=>!sc&&kindOk(r)&&lowConf(r)&&(ss||!r.suspicious))).length;
  const G=groupRows(rows);
- G.sort(so==="time"?(x,y)=>String(x.p.start).localeCompare(String(y.p.start))||y.p.last_edge-x.p.last_edge:(x,y)=>y.p.last_edge-x.p.last_edge);
+ const lag=x=>x.p.lag_note&&x.p.live?1:0;
+ G.sort(so==="time"?(x,y)=>String(x.p.start).localeCompare(String(y.p.start))||y.p.last_edge-x.p.last_edge:(x,y)=>lag(y)-lag(x)||y.p.last_edge-x.p.last_edge);
  if(!G.length){$("#tb").innerHTML=`<div class="empty">No flags right now${D.board.length?" with these filters":""}${hiddenG?` (${hiddenG} low-confidence bet${hiddenG>1?"s":""} hidden)`:""}. Most scans find few or none; that's normal when books agree with the sharp price.</div>`;return}
  const cards=[];
  const body=G.map(({p:r,books,lines,n})=>{
   const mv=[];if(r.market_first_fair!=null&&Math.abs(r.last_fair_p-r.market_first_fair)>=.003)
    mv.push(`fair ${pct(r.market_first_fair)} → ${pct(r.last_fair_p)} ${r.last_fair_p>r.market_first_fair?"(toward this bet)":"(away from this bet)"}`);
   if(Math.abs(r.last_price-r.first_price)>1e-9)mv.push(`${esc(r.book)} ${am(r.first_price)} → ${am(r.last_price)}`);
-  const notes=[];if(r.suspicious)notes.push(`<span class="pill warnp">check line</span>`);
+  const notes=[];if(r.lag_note)notes.push(`<span class="pill pos" title="${esc(r.lag_note)}">⚡ ${esc(r.book)} behind</span> <span class="small">${esc(r.lag_note)}. Bet soon: these close fast.</span><br>`);
+  if(r.suspicious)notes.push(`<span class="pill warnp">check line</span>`);
   if(lowConf(r))notes.push(`<span class="pill warnp" title="The sharp book's margin is high or its betting limit is low, so its fair price is a weaker benchmark">low confidence</span>`);
   notes.push(`<span class="small muted">first seen ${ago(r.first_ts)}, in ${r.seen_count} scan${r.seen_count>1?"s":""} · sharp vig ${pct(r.sharp_vig)}</span>`);
   const also=books.length?`<div class="small muted" style="margin-top:3px">Also at ${books.map(x=>`${bookLink(x)} ${am(x.last_price)} (${spct(x.last_edge)}, ID ${x.flag_id})`).join(", ")}</div>`:"";
