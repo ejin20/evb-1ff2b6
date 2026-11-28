@@ -420,7 +420,7 @@ def cmd_scan(args, cfg, store) -> int:
     for f in good_bets[:5]:
         fx = fixtures.get(f.fixture_id, {})
         print(f"    {f.edge:+.1%}  {f.book:<10} {em.fmt_american(f.price):>5}  fair {em.fmt_american(1 / f.fair_p):>5}"
-              f"  {bet_text(f, markets.get(f.market_id) or {}, fx)}"
+              f"  {bet_text(f, markets.get(f.market_id) or {}, fx, names.get(str(f.player_key)))}"
               f"  ({fx.get('p1_name') or fx.get('p1_id')} v {fx.get('p2_name') or fx.get('p2_id')})")
     to_alert = good_bets if not cfg.get("alert_low_confidence") else [f for f in flags if not f.suspicious]
     if not cfg.get("alert_props"):
@@ -477,12 +477,14 @@ def send_alerts(cfg, store, ts: float, bets, markets) -> None:
     print(f"  phone alerts: {'failed (' + errs[0] + ')' if errs else f'sent {min(len(rows), 6)} new bet(s)'}")
 
 
-def bet_text(f, meta: Dict[str, Any], fx: Dict[str, Any]) -> str:
-    mt, o = str(meta.get("type") or ""), str((meta.get("outcomes") or {}).get(f.outcome_id, f.outcome_id))
-    h = meta.get("handicap")
-    name = lambda x: fx.get("p1_name") or "Team 1" if x == "1" else fx.get("p2_name") or "Team 2" if x == "2" else x
-    part = "" if str(meta.get("period") or "result") in ("result", "fulltime") else f" [{meta.get('name')}]"
-    return _bet_core(f, meta, fx, mt, o, h, name) + part
+def bet_text(f, meta: Dict[str, Any], fx: Dict[str, Any], player_name: Optional[str] = None) -> str:
+    """Same wording as the board, with the player's name and line on props."""
+    from labels import bet_label
+    return bet_label({"market_type": meta.get("type"), "period": meta.get("period"),
+                      "handicap": meta.get("handicap"), "market_name": meta.get("name"),
+                      "outcome_name": (meta.get("outcomes") or {}).get(f.outcome_id, f.outcome_id),
+                      "player_key": f.player_key, "player_name": player_name or getattr(f, "player_name", None),
+                      "p1_name": fx.get("p1_name"), "p2_name": fx.get("p2_name")})
 
 
 def _bet_core(f, meta, fx, mt, o, h, name) -> str:
