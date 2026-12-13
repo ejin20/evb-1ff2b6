@@ -14,6 +14,10 @@ on:
         description: "Only rebuild the board from the last scan (uses no requests)"
         type: boolean
         default: false
+      coverage_test:
+        description: "Instead of scanning, test which extra sharp books cover our leagues (1 request per book)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,7 +62,8 @@ jobs:
           BOARD_URL: ${{ vars.BOARD_URL }}
         run: |
           if [ -z "$ODDSPAPI_KEY" ]; then echo "::error::Add the ODDSPAPI_KEY secret (Settings > Secrets and variables > Actions)"; exit 1; fi
-          if [ "${{ inputs.publish_only }}" = "true" ]; then echo "Publishing the last scan's board only"
+          if [ "${{ inputs.coverage_test }}" = "true" ]; then python coverage.py singbet sbobet circasports betcris
+          elif [ "${{ inputs.publish_only }}" = "true" ]; then echo "Publishing the last scan's board only"
           else python evscan.py scan || echo "::warning::scan stopped early; publishing the last board"; fi
           python evscan.py report
 
