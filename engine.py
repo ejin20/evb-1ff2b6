@@ -14,6 +14,15 @@ from typing import Any, Dict, List, Optional, Tuple
 import ev_math as em
 
 
+def on_today(start: datetime, now: datetime, cfg: Dict[str, Any]) -> bool:
+    """With same_day_only on, only games that start on today's date in the user's time zone count."""
+    if not cfg.get("same_day_only"):
+        return True
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(cfg.get("timezone") or "America/New_York")
+    return start.astimezone(tz).date() == now.astimezone(tz).date()
+
+
 @dataclass
 class Quote:
     price: float                 # decimal odds as quoted
@@ -261,6 +270,8 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                 continue
             if start < now + timedelta(minutes=min_minutes) or start > now + timedelta(hours=hours_ahead):
                 continue
+            if not on_today(start, now, cfg):
+                continue
             for mid, outcomes in mkts.items():
                 for oid, by_player in outcomes.items():
                     for pk, q in by_player.items():
@@ -297,7 +308,8 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                         flags.append(Flag(
                             fixture_id=fid, market_id=mid, outcome_id=oid, player_key=pk, book=book,
                             price=eff, quoted_price=q.price, fair_p=p, edge=edge,
-                            stake=em.suggested_stake(p, eff, bankroll, kelly_mult, max_pct),
+                            stake=em.suggested_stake(p, eff, bankroll, kelly_mult, max_pct,
+                                                     round_to=float(cfg.get("stake_round", 1.0))),
                             sharp_books=fl.sharp_books, sharp_vig=fl.sharp_vig, sharp_limit=fl.sharp_limit,
                             suspicious=edge > suspicious_edge or stale, reasons=reasons, link=q.betslip or q.link,
                             lag_note=lag_note))
@@ -385,6 +397,8 @@ def find_arbs(quotes: Dict[str, Dict], markets: Dict[int, Dict], fixtures: Dict[
         fx = fixtures.get(fid) or {}
         start = parse_iso(fx.get("true_start_time") or fx.get("start_time"))
         if start is None or start < now + timedelta(minutes=min_minutes) or start > now + timedelta(hours=hours_ahead):
+            continue
+        if not on_today(start, now, cfg):
             continue
         oids = sorted(meta["outcomes"])
         if any(o not in legs for o in oids):

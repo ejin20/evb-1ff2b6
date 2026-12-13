@@ -46,6 +46,8 @@ DEFAULT_CONFIG = {
     "min_decimal_odds": 1.2,
     "max_decimal_odds": 6.0,
     "hours_ahead": 48,
+    "same_day_only": False,        # True: only games starting today (in "timezone")
+    "timezone": "America/New_York",
     "min_minutes_before_start": 5,
     "stale_hours": 6,
     "lag_min_move": 0.01,
@@ -72,6 +74,7 @@ DEFAULT_CONFIG = {
     "prop_low_sharp_limit": 250,
     "alert_props": False,
     "bankroll": 1000,
+    "stake_round": 1.0,            # round suggested stakes down to this many dollars (0.5 suits small bankrolls)
     "kelly_multiplier": 0.25,
     "max_stake_pct": 0.02,
     "fees": {"kalshi": {"type": "kalshi_taker", "rate": 0.07}},

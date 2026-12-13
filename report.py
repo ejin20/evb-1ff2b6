@@ -87,6 +87,9 @@ def _latest_rows(store, cfg):
             WHERE p.scan_id=? AND p.active=1""", (scan_id,)):
         if str(r["start"] or "") <= now_iso:
             continue
+        st = engine.parse_iso(r["start"])
+        if st is not None and not engine.on_today(st, datetime.now(timezone.utc), cfg):
+            continue
         meta = markets.get(r["market_id"]) or {}
         d = dict(r)
         d.update({"market_type": meta.get("type"), "period": meta.get("period"), "handicap": meta.get("handicap"),
@@ -312,6 +315,7 @@ def collect(store, cfg) -> Dict[str, Any]:
         "settings": {k: cfg[k] for k in ("min_edge", "devig_method", "bankroll", "kelly_multiplier", "max_stake_pct",
                                           "sharp_books", "target_books", "reliable_sharp_vig", "low_sharp_limit",
                                           "prop_reliable_sharp_vig", "prop_low_sharp_limit")},
+        "stake_round": float(cfg.get("stake_round", 1.0)),
     }
 
 
@@ -447,12 +451,12 @@ function draw(){
   const mvs=mv.join("<br>")||'<span class="muted">no movement yet</span>';
   cards.push(`<div class="fc"><div class="fh"><span class="small muted">${t(r.start)} · ${esc(r.league||"")}</span><span class="edge">${spct(r.last_edge)}</span></div>
   <div class="small">${game(r)}</div><div style="margin:4px 0">${bet(r)}<div class="small muted">Board ID ${r.flag_id}</div>${also}${alt}</div>
-  <div class="kv"><div><span>Book</span>${bookLink(r)}</div><div><span>Price</span><b>${am(r.last_price)}</b></div><div><span>Fair</span>${am(1/r.last_fair_p)}</div><div><span>Stake</span>$${Math.round(r.stake)}</div></div>
+  <div class="kv"><div><span>Book</span>${bookLink(r)}</div><div><span>Price</span><b>${am(r.last_price)}</b></div><div><span>Fair</span>${am(1/r.last_fair_p)}</div><div><span>Stake</span>${stakeTxt(r.stake)}</div></div>
   <div class="small" style="margin-top:6px">${mvs}</div><div style="margin-top:4px">${notes.join(" ")}</div></div>`);
   return `<tr><td>${t(r.start)}<div class="small muted">${esc(r.league||"")}</div></td><td>${game(r)}</td>
   <td>${bet(r)}<div class="small muted">Board ID ${r.flag_id}</div>${also}${alt}</td><td>${bookLink(r)}</td><td class="num"><b>${am(r.last_price)}</b></td>
   <td class="num">${am(1/r.last_fair_p)}<div class="small muted">${pct(r.last_fair_p)}</div></td>
-  <td class="num edge">${spct(r.last_edge)}</td><td class="num">$${Math.round(r.stake)}</td>
+  <td class="num edge">${spct(r.last_edge)}</td><td class="num">${stakeTxt(r.stake)}</td>
   <td class="small">${mvs}</td><td>${notes.join(" ")}</td></tr>`}).join("");
  const merged=rows.length-G.length;
  $("#tb").innerHTML=`<p class="small muted" style="margin:0 0 8px">${G.length} bet${G.length>1?"s":""}${merged?` (${rows.length} flags; ${merged} duplicate book${merged>1?"s or lines were":" or line was"} folded into the best one)`:""}</p>
@@ -537,7 +541,7 @@ function boostsTab(){const B=D.boosts||{legs:[],games:[]};
   const legs=sel.map(i=>L[i]),p=legs.reduce((a,x)=>a*x[2],1),reg=legs.reduce((a,x)=>a*x[3],1);
   const games=legs.map(x=>x[0]),sgp=new Set(games).size<games.length,low=legs.some(x=>x[4]);
   let h=`<p>Fair chance it hits: <b>${pct(p)}</b>, so the fair odds are <b>${am(1/p)}</b>. The boost is +EV only if it pays <b>better than ${am(1/p)}</b>.`+(legs.length>1&&!sgp?` A regular ${esc(BN)} parlay of these legs would pay about ${am(reg)}.`:"")+`</p>`;
-  if(dec){const ev=p*dec-1,cap=legs.length>1?0.01:S.max_stake_pct,k=Math.max(0,ev/(dec-1))*S.kelly_multiplier,stake=Math.min(Math.floor(S.bankroll*Math.min(k,cap)),mw||Infinity);
+  if(dec){const ev=p*dec-1,cap=legs.length>1?0.01:S.max_stake_pct,k=Math.max(0,ev/(dec-1))*S.kelly_multiplier,stake=Math.min(roundStake(S.bankroll*Math.min(k,cap)),mw||Infinity);
    h+=`<p><span class="pill ${ev>0?"pos":"neg"}" style="font-size:1.05em">${spct(ev)}</span> at ${am(dec)}: `+(ev>0?`worth it. Expected profit about <b>${money(ev*Math.max(stake,0))}</b> on a <b>${money(stake)}</b> bet`+(stake>=mw&&mw?" (the max wager)":"")+`, but it still loses ${pct(1-p,0)} of the time.`:`skip it. Even boosted, it pays less than the bet is worth: you'd lose about ${money(-ev*(mw||25))} per ${money(mw||25)} on average.`)+`</p>`}
   else h+=`<p class="small muted">Type the boosted odds, like +400, to see if it's worth it.</p>`;
   if(sgp)h+=`<p class="small"><b>Same-game legs:</b> these results are linked, so the real chance can be far from this estimate. Legs that go together (a player scoring and his team winning, a team winning and the over) make it likelier than shown. Legs that pull against each other make it less likely. Treat the verdict as rough.</p>`;
@@ -578,11 +582,11 @@ function parlaysTab(){
   if(!P.length){const ng=new Set(legs.map(l=>l.fixture_id)).size,hid=evLegs.filter(l=>l.book===bk&&l.low&&!lowOk&&(props||!l.prop)).length;
    $("#qt").innerHTML=`<div class="empty">${mode==="ev"?`No ${k}-leg +EV parlays at ${esc(bk)} right now. A parlay needs ${k} +EV bets from ${k} different games at the same book; ${esc(bk)} has ${legs.length} +EV bet${legs.length===1?"":"s"} across ${ng} game${ng===1?"":"s"}.${hid?` Ticking "include low-confidence legs" adds ${hid} more.`:""} Try fewer legs, another book, or the next scan.`:`Nothing found with this boost. Try a bigger boost or fewer legs.`}</div>`;return}
   const S=D.settings,cap=Math.min(S.max_stake_pct,.01);
-  $("#qt").innerHTML=P.map((x,i)=>{const kelly=Math.max(0,x.edge/(x.Db-1))*S.kelly_multiplier,stake=Math.floor(S.bankroll*Math.min(kelly,cap));
+  $("#qt").innerHTML=P.map((x,i)=>{const kelly=Math.max(0,x.edge/(x.Db-1))*S.kelly_multiplier,stake=roundStake(S.bankroll*Math.min(kelly,cap));
    const legRows=x.c.map(l=>`<tr><td><b>${esc((l.src.player_name?l.src.player_name+" ":"")+betLabel(l.src)[0])}</b>${partial(l.src)?' <span class="pill warnp">part of game</span>':""}${l.low?' <span class="pill warnp">low confidence</span>':""}<div class="small muted">${esc(betLabel(l.src)[1])} · ${game(l.src)} · ${t(l.start)}${l.flag_id?` · ID ${l.flag_id}`:""}</div></td>
     <td class="num">${am(l.price)}</td><td class="num">${pct(l.fair_p)}</td><td class="num ${l.edge>0?"edge":"muted"}">${spct(l.edge)}</td></tr>`).join("");
    return `<div class="card" style="margin-bottom:12px"><div class="fh"><div><b>${k}-leg parlay at ${esc(bk)}</b> <span class="small muted">#${i+1}</span></div><span class="edge">${spct(x.edge)}</span></div>
-   <div class="kv" style="margin:8px 0"><div><span>Chance it hits</span><b>${pct(x.p)}</b><div class="small muted">1 in ${(1/x.p).toFixed(1)}</div></div><div><span>Price</span><b>${am(x.Db)}</b>${b?`<div class="small muted">boosted from ${am(x.D0)}</div>`:""}</div><div><span>Fair price</span>${am(1/x.p)}</div><div><span>Stake</span>$${stake}<div class="small muted">wins $${(stake*(x.Db-1)).toFixed(0)}</div></div></div>
+   <div class="kv" style="margin:8px 0"><div><span>Chance it hits</span><b>${pct(x.p)}</b><div class="small muted">1 in ${(1/x.p).toFixed(1)}</div></div><div><span>Price</span><b>${am(x.Db)}</b>${b?`<div class="small muted">boosted from ${am(x.D0)}</div>`:""}</div><div><span>Fair price</span>${am(1/x.p)}</div><div><span>Stake</span>${stakeTxt(stake)}<div class="small muted">wins ${money(stake*(x.Db-1))}</div></div></div>
    <div style="overflow-x:auto"><table><thead><tr><th>Leg</th><th class="num">Price</th><th class="num">Fair chance</th><th class="num">Edge</th></tr></thead><tbody>${legRows}</tbody></table></div></div>`}).join("")+
    `<p class="small muted">Price assumes the book multiplies the legs' prices, the usual way for legs from different games; check the parlay price on the slip matches. Stakes are ${S.kelly_multiplier}× Kelly capped at ${pct(cap,0)} of your bankroll, lower than for single bets because parlays swing much more. Every leg must still be at the listed price when you place it.</p>`};
  function drLikely(){const bk=$("#qb").value,k=+$("#qn").value,T=+$("#qtg").value,props=$("#qp").checked;
@@ -606,6 +610,8 @@ function parlaysTab(){
    <div style="overflow-x:auto"><table><thead><tr><th>Leg</th><th class="num">Price</th><th class="num">Chance</th></tr></thead><tbody>${legRows}</tbody></table></div></div>`}).join("")+
    `<p class="small muted">Chances come from the sharp book's prices with the margin removed. "Expected cost" is what the book's cut takes on average, per $10. These are the likeliest parlays for the payout, not +EV ones, so a run of losses is still normal. Check each leg's price and that the slip's parlay price matches before betting.</p>`}
  ["#qm","#qb","#qn","#qbo","#qp","#qc","#qtg"].forEach(x=>$(x).addEventListener("input",dr));dr()}
+function roundStake(x){const r=D.stake_round||1;return Math.max(0,Math.floor(x/r+1e-9)*r)}
+function stakeTxt(x){return x==null?"–":"$"+(x%1?x.toFixed(2):x.toFixed(0))}
 function money(x){return x==null||isNaN(x)?"–":(x<0?"−$":"$")+Math.abs(x).toFixed(2)}
 function myBets(){const m=D.mybets;if(!m||!m.n)return `<h2>My bets</h2><div class="empty">No bets logged yet. Use the "EV Bets" shortcut (or <code>evscan.bat bets</code>) to log bets you place by their board ID; results and closing line value show up here.</div>`;
  let h=`<h2>My bets</h2><div class="cards"><div class="card"><div class="k">Bets logged</div><div class="v">${m.n}</div><div class="small muted">${m.open} open</div></div>

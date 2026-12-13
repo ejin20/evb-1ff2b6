@@ -37,7 +37,7 @@
   "max_sharp_vig": 0.1,
   "low_sharp_limit": 500,
   "include_player_props": true,
-  "bankroll": 1000,
+  "bankroll": 100,
   "kelly_multiplier": 0.25,
   "max_stake_pct": 0.02,
   "fees": {
@@ -52,5 +52,8 @@
   "grade_max_fixtures": 60,
   "db_path": "ev_data/ev.sqlite",
   "board_path": "ev_data/board.html",
-  "alert_props": true
+  "alert_props": true,
+  "same_day_only": true,
+  "timezone": "America/New_York",
+  "stake_round": 0.5
 }

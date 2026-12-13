@@ -62,7 +62,7 @@ def format_alert(r: Dict[str, Any]) -> Dict[str, str]:
     body = (f"{label} at {r['book']} {em.fmt_american(r['last_price'])} "
             f"(fair {em.fmt_american(1 / r['last_fair_p'])})\n"
             f"{game_label(r)} · {local_time(r.get('start'))}\n"
-            f"Suggested stake ${int(r.get('stake') or 0)} · board ID {r['flag_id']}"
+            f"Suggested stake ${(r.get('stake') or 0):g} · board ID {r['flag_id']}"
             + (f"\n{r['lag_note']}. Bet soon: {r['book']} usually catches up." if r.get("lag_note") else ""))
     return {"title": title, "body": body, "click": engine.fix_link(r.get("betslip")) or ""}
 

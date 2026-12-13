@@ -426,6 +426,21 @@ def test_line_moves():
     check("no line-move flag without a previous scan to compare", f4 and not f4[0].lag_note)
 
 
+def test_same_day():
+    print("same-day filter and small-bankroll stakes")
+    from datetime import datetime, timezone
+    import engine, ev_math as em
+    now = datetime(2026, 12, 13, 22, 0, tzinfo=timezone.utc)          # 5 pm ET Sunday
+    cfg = {"same_day_only": True, "timezone": "America/New_York"}
+    tonight = datetime(2026, 12, 14, 1, 15, tzinfo=timezone.utc)      # 8:15 pm ET same day
+    tomorrow = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)     # 1 pm ET next day
+    check("a game tonight (after midnight UTC) counts as today", engine.on_today(tonight, now, cfg))
+    check("a game tomorrow is left out", not engine.on_today(tomorrow, now, cfg))
+    check("with the filter off, tomorrow counts", engine.on_today(tomorrow, now, {}))
+    st = em.suggested_stake(0.53, 1.95, 100, 0.25, 0.02, round_to=0.5)
+    check("a $100 bankroll gets a half-dollar stake instead of $0", st == 0.5, st)
+
+
 if __name__ == "__main__":
     test_math()
     test_engine_parsing()
@@ -436,6 +451,7 @@ if __name__ == "__main__":
     test_end_to_end()
     test_budget_guard()
     test_line_moves()
+    test_same_day()
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:
         print("Failed: " + "; ".join(FAILED))
