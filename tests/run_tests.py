@@ -441,6 +441,29 @@ def test_same_day():
     check("a $100 bankroll gets a half-dollar stake instead of $0", st == 0.5, st)
 
 
+def test_second_opinion():
+    print("second-opinion sharp book")
+    from engine import Flag, FairLine, apply_second_opinion
+    import dataclasses
+    base = dict(fixture_id="F", market_id=101, outcome_id=1, player_key="0", book="draftkings",
+                price=2.10, quoted_price=2.10, fair_p=0.50, edge=0.05, stake=1.0, start="", live=False,
+                sharp_books=["pinnacle"], sharp_vig=0.03, sharp_limit=1000, suspicious=False)
+    names = {f.name for f in dataclasses.fields(Flag)}
+    mk = lambda: Flag(**{k: v for k, v in base.items() if k in names})
+    agree = {("F", 101, "0"): FairLine("F", 101, "0", [1, 2], [0.49, 0.51], ["circasports"], 0.04, None)}
+    disagree = {("F", 101, "0"): FairLine("F", 101, "0", [1, 2], [0.46, 0.54], ["circasports"], 0.04, None)}
+    a, d, n = mk(), mk(), mk()
+    apply_second_opinion([a], agree, "circasports")
+    apply_second_opinion([d], disagree, "circasports")
+    apply_second_opinion([n], {}, "circasports")
+    check("still +EV at the second book's price: confirmed", a.confirm == "confirmed", a.confirm_note)
+    check("not +EV at the second book's price: disputed", d.confirm == "disputed", d.confirm_note)
+    check("second book doesn't price it: unchanged", n.confirm == "")
+    import report
+    check("a disputed bet counts as low confidence",
+          report.low_confidence(0.03, 1000, "0", {}, "disputed") and not report.low_confidence(0.03, 1000, "0", {}, "confirmed"))
+
+
 if __name__ == "__main__":
     test_math()
     test_engine_parsing()
@@ -452,6 +475,7 @@ if __name__ == "__main__":
     test_budget_guard()
     test_line_moves()
     test_same_day()
+    test_second_opinion()
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:
         print("Failed: " + "; ".join(FAILED))

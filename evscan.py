@@ -39,6 +39,7 @@ DEFAULT_CONFIG = {
     "api_key": "",
     "leagues": [],
     "sharp_books": ["pinnacle"],
+    "confirm_books": [],           # second-opinion sharp books: confirm or dispute flags, never averaged in
     "target_books": ["draftkings", "fanduel", "betmgm", "caesars", "fanatics"],
     "devig_method": "multiplicative",
     "min_edge": 0.02,
@@ -212,7 +213,7 @@ def metadata_cost(store: Store, cfg: Dict[str, Any]) -> int:
 
 def scan_cost(cfg: Dict[str, Any]) -> int:
     n_chunks = math.ceil(len(cfg["leagues"]) / 3)
-    books = list(dict.fromkeys(cfg["sharp_books"] + cfg["target_books"]))
+    books = list(dict.fromkeys(cfg["sharp_books"] + cfg.get("confirm_books", []) + cfg["target_books"]))
     return n_chunks * len(books)
 
 
@@ -311,11 +312,11 @@ def cmd_scan(args, cfg, store) -> int:
     ts = time.time()
     scan_id = store.new_scan(ts)
     print(f"[{now.astimezone():%a %H:%M}] scan #{scan_id}: {len(cfg['leagues'])} leagues x "
-          f"{len(set(cfg['sharp_books'] + cfg['target_books']))} books ({need} requests)")
+          f"{len(set(cfg['sharp_books'] + cfg.get('confirm_books', []) + cfg['target_books']))} books ({need} requests)")
     markets = get_markets(api, store, cfg)
     league_of = {int(l["tournament_id"]): l["name"] for l in cfg["leagues"]}
     tour_ids = list(league_of)
-    books = list(dict.fromkeys(cfg["sharp_books"] + cfg["target_books"]))
+    books = list(dict.fromkeys(cfg["sharp_books"] + cfg.get("confirm_books", []) + cfg["target_books"]))
     quotes: Dict[str, Dict] = {}
     fixtures: Dict[str, Dict] = {}
     errors = []
@@ -358,6 +359,10 @@ def cmd_scan(args, cfg, store) -> int:
     fair = engine.fair_lines(quotes, markets, cfg["sharp_books"], cfg["devig_method"],
                              float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
     flags = engine.find_flags(quotes, fair, fixtures, cfg, now, prev_fair=store.last_fair())
+    for cb in cfg.get("confirm_books", []):
+        second = engine.fair_lines(quotes, markets, [cb], cfg["devig_method"],
+                                   float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
+        engine.apply_second_opinion([f for f in flags if not f.confirm], second, cb)
     for f in fixtures.values():
         f["league"] = league_of.get(f["tournament_id"])
     arbs = engine.find_arbs(quotes, markets, fixtures, cfg, now)
@@ -400,13 +405,13 @@ def cmd_scan(args, cfg, store) -> int:
             "player_name": q.player_name, "ts": ts, "price": f.price, "fair_p": f.fair_p, "edge": f.edge,
             "stake": f.stake, "sharp_books": ",".join(f.sharp_books), "sharp_vig": f.sharp_vig,
             "sharp_limit": f.sharp_limit, "suspicious": int(f.suspicious), "betslip": f.link,
-            "lag_note": f.lag_note})
+            "lag_note": f.lag_note, "confirm": f.confirm, "confirm_note": f.confirm_note})
     store.commit()
     store.finish_scan(scan_id, requests=budget.run_used, fixtures=len(fixtures), prices=len(price_rows),
                       flags=len(flags), note="; ".join(errors)[:500] or None)
     n_fair = len(fair)
     def low_conf(f):
-        return report.low_confidence(f.sharp_vig, f.sharp_limit, f.player_key, cfg)
+        return report.low_confidence(f.sharp_vig, f.sharp_limit, f.player_key, cfg, f.confirm)
     good = [f for f in flags if not f.suspicious and not low_conf(f)]
     seen, good_bets = set(), []          # flags are sorted by edge, so the first per side is the best
     for f in good:
@@ -429,7 +434,8 @@ def cmd_scan(args, cfg, store) -> int:
         print(f"    {f.edge:+.1%}  {f.book:<10} {em.fmt_american(f.price):>5}  fair {em.fmt_american(1 / f.fair_p):>5}"
               f"  {bet_text(f, markets.get(f.market_id) or {}, fx, names.get(str(f.player_key)))}"
               f"  ({fx.get('p1_name') or fx.get('p1_id')} v {fx.get('p2_name') or fx.get('p2_id')})"
-              + ("  [BOOK BEHIND: sharp line moved]" if f.lag_note else ""))
+              + ("  [BOOK BEHIND: sharp line moved]" if f.lag_note else "")
+              + ("  [CONFIRMED by 2 sharp books]" if f.confirm == "confirmed" else ""))
     to_alert = good_bets if not cfg.get("alert_low_confidence") else [f for f in flags if not f.suspicious]
     if not cfg.get("alert_props"):
         to_alert = [f for f in to_alert if f.player_key == "0"]   # props stay off alerts until they prove out

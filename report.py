@@ -12,12 +12,14 @@ import ev_math as em
 import tracker
 
 
-def low_confidence(sharp_vig, sharp_limit, player_key, cfg) -> bool:
+def low_confidence(sharp_vig, sharp_limit, player_key, cfg, confirm=None) -> bool:
     """A fair price is a weaker benchmark when the sharp book's margin is high or its limit low.
     Player props get their own (looser) thresholds: sharp books price them with more margin."""
     prop = str(player_key or "0") != "0"
     rv = float(cfg.get("prop_reliable_sharp_vig" if prop else "reliable_sharp_vig", 0.065 if prop else 0.045))
     ll = float(cfg.get("prop_low_sharp_limit" if prop else "low_sharp_limit", 250 if prop else 500))
+    if confirm == "disputed":   # a second sharp book says the edge isn't there
+        return True
     return (sharp_vig or 0) > rv or (sharp_limit is not None and sharp_limit < ll)
 
 
@@ -279,7 +281,7 @@ def collect(store, cfg) -> Dict[str, Any]:
     for g in graded:
         g["suspicious"] = int(g["first_edge"] > sus_edge)
     for g in graded:
-        g["confidence"] = "low" if low_confidence(g["sharp_vig"], g["sharp_limit"], g["player_key"], cfg) else "high"
+        g["confidence"] = "low" if low_confidence(g["sharp_vig"], g["sharp_limit"], g["player_key"], cfg, g.get("confirm")) else "high"
         g["kind"] = "player prop" if str(g["player_key"]) != "0" else "game line"
     clean = dedupe_positions([g for g in graded if not g["suspicious"]], "first_edge")
     ci = em.mean_ci([g["clv"] for g in clean])
@@ -435,7 +437,7 @@ function draw(){
  const rows=D.board.filter(r=>(!b||r.book===b)&&(!l||r.league===l)&&kindOk(r)&&r.last_edge>=me&&(ss||!r.suspicious)&&(sc||!lowConf(r)));
  const hiddenG=groupRows(D.board.filter(r=>!sc&&kindOk(r)&&lowConf(r)&&(ss||!r.suspicious))).length;
  const G=groupRows(rows);
- const lag=x=>x.p.lag_note&&x.p.live?1:0;
+ const lag=x=>(x.p.lag_note&&x.p.live?2:0)+(x.p.confirm==="confirmed"&&x.p.live?1:0);
  G.sort(so==="time"?(x,y)=>String(x.p.start).localeCompare(String(y.p.start))||y.p.last_edge-x.p.last_edge:(x,y)=>lag(y)-lag(x)||y.p.last_edge-x.p.last_edge);
  if(!G.length){$("#tb").innerHTML=`<div class="empty">No flags right now${D.board.length?" with these filters":""}${hiddenG?` (${hiddenG} low-confidence bet${hiddenG>1?"s":""} hidden)`:""}. Most scans find few or none; that's normal when books agree with the sharp price.</div>`;return}
  const cards=[];
@@ -444,6 +446,8 @@ function draw(){
    mv.push(`fair ${pct(r.market_first_fair)} → ${pct(r.last_fair_p)} ${r.last_fair_p>r.market_first_fair?"(toward this bet)":"(away from this bet)"}`);
   if(Math.abs(r.last_price-r.first_price)>1e-9)mv.push(`${esc(r.book)} ${am(r.first_price)} → ${am(r.last_price)}`);
   const notes=[];if(r.lag_note)notes.push(`<span class="pill pos" title="${esc(r.lag_note)}">⚡ ${esc(r.book)} behind</span> <span class="small">${esc(r.lag_note)}. Bet soon: these close fast.</span><br>`);
+  if(r.confirm==="confirmed")notes.push(`<span class="pill pos" title="${esc(r.confirm_note||"")}">✓ confirmed by 2 sharp books</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
+  if(r.confirm==="disputed")notes.push(`<span class="pill neg" title="${esc(r.confirm_note||"")}">second sharp book disagrees</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.suspicious)notes.push(`<span class="pill warnp">check line</span>`);
   if(lowConf(r))notes.push(`<span class="pill warnp" title="The sharp book's margin is high or its betting limit is low, so its fair price is a weaker benchmark">low confidence</span>`);
   notes.push(`<span class="small muted">first seen ${ago(r.first_ts)}, in ${r.seen_count} scan${r.seen_count>1?"s":""} · sharp vig ${pct(r.sharp_vig)}</span>`);

@@ -54,6 +54,8 @@ class Flag:
     reasons: List[str] = field(default_factory=list)
     link: Optional[str] = None
     lag_note: str = ""    # set when the sharp book moved toward this bet and the book hasn't caught up
+    confirm: str = ""     # "confirmed" / "disputed" by the second-opinion sharp book, "" if it doesn't price it
+    confirm_note: str = ""
 
 
 @dataclass
@@ -440,3 +442,22 @@ def arb_rows(arbs: List[Arb], markets: Dict[int, Dict], fixtures: Dict[str, Dict
                       "share": sh} for (o, b, p, qp), sh in zip(a.legs, a.stakes)],
         })
     return rows
+
+
+def apply_second_opinion(flags: List["Flag"], second: Dict[Tuple[str, int, str], "FairLine"], book: str,
+                         min_edge: float = 0.0) -> None:
+    """Check each flagged bet against a second sharp book's no-vig price (not averaged in).
+    The bet is "confirmed" if it's still +EV at that book's fair price, "disputed" if not."""
+    for f in flags:
+        fl = second.get((f.fixture_id, f.market_id, str(f.player_key)))
+        if fl is None or f.outcome_id not in fl.outcome_ids:
+            continue
+        pc = fl.probs[fl.outcome_ids.index(f.outcome_id)]
+        ec = pc * f.price - 1
+        fair_am = em.decimal_to_american(1 / pc) if pc > 0 else None
+        if ec > min_edge:
+            f.confirm = "confirmed"
+            f.confirm_note = f"{book} agrees: fair {fair_am:+.0f}, edge {ec:+.1%} there too"
+        else:
+            f.confirm = "disputed"
+            f.confirm_note = f"{book} disagrees: its fair price is {fair_am:+.0f}, so the edge is {ec:+.1%} by its numbers"

@@ -1,7 +1,7 @@
 """Decide whether a scheduled cloud run should scan (GitHub's scheduler runs late or skips,
 so the workflow tries every hour and this lets only one try per slot spend requests).
 
-Slots (Eastern time): 11:30 am and 5:30 pm daily, plus 2:45 pm on Sundays for the late NFL games.
+Slots (Eastern time): 5:30 pm daily, plus 2:45 pm on Sundays for the late NFL games.
 A slot stays open for 5 hours or until the next slot starts. Runs started by hand always scan.
 Writes run=true/false to $GITHUB_OUTPUT. Set EV_NOW (ISO time) to test.
 """
@@ -12,7 +12,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
-DAILY = [(11, 30), (17, 30)]
+DAILY = [(17, 30)]   # midday scan dropped Dec 14 to fit Fanatics + Circa in the budget
 SUNDAY = [(14, 45)]
 OPEN_HOURS = 5
 

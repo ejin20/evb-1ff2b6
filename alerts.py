@@ -58,12 +58,14 @@ def local_time(iso: Optional[str]) -> str:
 def format_alert(r: Dict[str, Any]) -> Dict[str, str]:
     """r: a flags row joined with its fixture (needs last_edge, last_price, last_fair_p, stake, flag_id...)."""
     label = bet_label(r)
-    title = ("Line move! " if r.get("lag_note") else "") + f"{r['last_edge']:+.1%} {r['book']}: {label}"
+    title = ("Line move! " if r.get("lag_note") else "") + ("✓✓ " if r.get("confirm") == "confirmed" else "") \
+        + f"{r['last_edge']:+.1%} {r['book']}: {label}"
     body = (f"{label} at {r['book']} {em.fmt_american(r['last_price'])} "
             f"(fair {em.fmt_american(1 / r['last_fair_p'])})\n"
             f"{game_label(r)} · {local_time(r.get('start'))}\n"
             f"Suggested stake ${(r.get('stake') or 0):g} · board ID {r['flag_id']}"
-            + (f"\n{r['lag_note']}. Bet soon: {r['book']} usually catches up." if r.get("lag_note") else ""))
+            + (f"\n{r['lag_note']}. Bet soon: {r['book']} usually catches up." if r.get("lag_note") else "")
+            + (f"\nConfirmed by 2 sharp books: {r['confirm_note']}." if r.get("confirm") == "confirmed" else ""))
     return {"title": title, "body": body, "click": engine.fix_link(r.get("betslip")) or ""}
 
 
