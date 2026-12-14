@@ -316,6 +316,7 @@ def collect(store, cfg) -> Dict[str, Any]:
                                           "sharp_books", "target_books", "reliable_sharp_vig", "low_sharp_limit",
                                           "prop_reliable_sharp_vig", "prop_low_sharp_limit")},
         "stake_round": float(cfg.get("stake_round", 1.0)),
+        "scan_url": cfg.get("scan_url") or "",
     }
 
 
@@ -344,6 +345,7 @@ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
 header{padding:16px 16px 0;max-width:1180px;margin:0 auto}
 h1{font-size:20px;margin:0 0 2px;letter-spacing:-.01em}.sub{color:var(--muted);font-size:12.5px}
 [hidden]{display:none!important}
+.scanbtn{display:inline-block;padding:7px 14px;border-radius:8px;background:#1a7f37;color:#fff!important;font-weight:600;text-decoration:none}
 nav{display:flex;gap:4px;margin-top:14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 nav button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:8px 12px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
 nav button.on{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
@@ -405,7 +407,8 @@ const STATS={points:"points",rebounds:"rebounds",assists:"assists",threes:"three
 const statName=mt=>{const k=String(mt||"").split("-").slice(1).join("-");return STATS[k]||k};
 function sub(){const ls=D.last_scan;$("#sub").innerHTML=`Updated ${new Date(D.generated*1000).toLocaleString()}`+
  (ls?` · last scan ${ago(ls.ts)}: ${ls.fixtures} games, ${ls.flags} flags`:"")+
- ` · ${D.requests_month}/${D.budget} API requests this month`}
+ ` · ${D.requests_month}/${D.budget} API requests this month`+
+ (D.scan_url?`<div style="margin-top:8px"><a class="scanbtn" href="${esc(D.scan_url)}" target="_blank" rel="noopener">↻ Run a new scan</a> <span class="small muted">Opens GitHub: tap <b>Run workflow</b>, then the green <b>Run workflow</b> button. Reload this page in about 2 minutes. Uses 2 requests.</span></div>`:"")}
 function board(){
  const rows=D.board;const books=[...new Set(rows.map(r=>r.book))].sort(),lgs=[...new Set(rows.map(r=>r.league))].sort();
  let h=`<div class="filters"><label>Book <select id="fb"><option value="">All</option>${books.map(b=>`<option>${esc(b)}</option>`).join("")}</select></label>

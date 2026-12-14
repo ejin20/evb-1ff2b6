@@ -60,6 +60,7 @@ jobs:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           BOARD_URL: ${{ vars.BOARD_URL }}
+          SCAN_URL: https://github.com/${{ github.repository }}/actions/workflows/scan.yml
         run: |
           if [ -z "$ODDSPAPI_KEY" ]; then echo "::error::Add the ODDSPAPI_KEY secret (Settings > Secrets and variables > Actions)"; exit 1; fi
           if [ "${{ inputs.coverage_test }}" = "true" ]; then python coverage.py singbet sbobet circasports betcris

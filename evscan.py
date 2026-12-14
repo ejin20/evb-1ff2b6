@@ -104,6 +104,8 @@ def load_config(path: str) -> Dict[str, Any]:
         cfg["ntfy_topic"] = os.environ["NTFY_TOPIC"]
     if os.environ.get("BOARD_URL"):
         cfg["board_url"] = os.environ["BOARD_URL"]
+    if os.environ.get("SCAN_URL"):
+        cfg["scan_url"] = os.environ["SCAN_URL"]
     for k in ("db_path", "board_path"):
         cfg[k] = cfg[k].replace("\\", os.sep).replace("/", os.sep)  # config written on Windows works on Linux
         if not os.path.isabs(cfg[k]):
