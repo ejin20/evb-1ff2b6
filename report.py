@@ -137,34 +137,37 @@ def promo_pool(store, cfg, per_book: int = 700) -> List[Dict[str, Any]]:
 
 
 def boost_pool(store, cfg, max_legs: int = 8000) -> Dict[str, Any]:
-    """Every bet at the main book with a fair price, for checking the book's odds boosts by hand:
-    games [{n, s, l}] and legs [game index, label, fair chance, book price, low confidence, prop]."""
+    """Every bet our sportsbooks offer that has a fair price, for checking odds boosts by hand:
+    games [{n, s, l}] and legs [game index, label, fair chance, {book: price}, low confidence, prop]."""
     from labels import bet_label
     fees = cfg.get("fees") or {}
     books = [b for b in cfg.get("target_books", []) if b not in fees]
-    book = "draftkings" if "draftkings" in books else (books[0] if books else None)
     names = store.kv_get("player_names") or {}
     games: List[Dict[str, Any]] = []
     gi: Dict[str, int] = {}
-    legs, seen = [], set()
+    legs: List[list] = []
+    by_key: Dict[tuple, list] = {}
     for d in _latest_rows(store, cfg) or []:
         fp = d["fair_p"]
-        if d["book"] != book or not fp or not 0 < fp < 1:
+        if d["book"] not in books or not fp or not 0 < fp < 1:
             continue
         k = (d["fixture_id"], d["market_id"], d["outcome_id"], d["player_key"])
-        if k in seen:
+        if k in by_key:
+            by_key[k][3].setdefault(d["book"], round(d["price"], 3))
             continue
-        seen.add(k)
         prop = str(d["player_key"]) != "0"
         if prop and not d.get("player_name"):
             d["player_name"] = names.get(str(d["player_key"]))
         if d["fixture_id"] not in gi:
             gi[d["fixture_id"]] = len(games)
             games.append({"n": f"{d['p1_name'] or '?'} vs {d['p2_name'] or '?'}", "s": d["start"], "l": d["league"]})
-        legs.append([gi[d["fixture_id"]], bet_label(d), round(fp, 4), round(d["price"], 3),
-                     int(low_confidence(d["sharp_vig"], None, d["player_key"], cfg)), int(prop)])
+        leg = [gi[d["fixture_id"]], bet_label(d), round(fp, 4), {d["book"]: round(d["price"], 3)},
+               int(low_confidence(d["sharp_vig"], None, d["player_key"], cfg)), int(prop)]
+        by_key[k] = leg
+        legs.append(leg)
     legs.sort(key=lambda x: (str(games[x[0]]["s"]), x[0], x[5], x[1]))
-    return {"book": book, "games": games, "legs": legs[:max_legs]}
+    default = "draftkings" if "draftkings" in books else (books[0] if books else None)
+    return {"book": default, "books": books, "games": games, "legs": legs[:max_legs]}
 
 
 def likely_pool(store, cfg, per_book: int = 60) -> List[Dict[str, Any]]:
@@ -528,26 +531,26 @@ function parseOdds(s){s=String(s||"").trim().replace(/[−–]/g,"-");if(!s)retu
  if(/^[+-]/.test(s)||Math.abs(a)>=100){if(Math.abs(a)<100)return null;return a>0?1+a/100:1+100/-a}return a>1?a:null}
 function boostsTab(){const B=D.boosts||{legs:[],games:[]};
  if(!B.legs.length){$("#boosts").innerHTML=`<div class="empty">No bets to check boosts against yet. Run a scan; this tab uses its prices.</div>`;return}
- const G=B.games,L=B.legs,BN=BK[B.book]||B.book,sel=[];
- $("#boosts").innerHTML=`<p class="small muted" style="max-width:800px">Check one of ${esc(BN)}'s odds boosts. Add each leg of the boost (search a team, player or bet), then type the boosted odds. The win chance comes from the sharp book's fair prices in the last scan, so it's only as current as that scan. Games that have started aren't listed.</p>
- <div class="filters"><label>Find a leg <input id="bq" type="search" placeholder="e.g. Gibbs, Lakers, over 220" style="width:230px"></label><label><input id="bpr" type="checkbox" checked> player props</label></div>
+ const G=B.games,L=B.legs,sel=[],BKS=B.books||[B.book];let bk=B.book;const BN=()=>BK[bk]||bk;
+ $("#boosts").innerHTML=`<p class="small muted" style="max-width:800px">Check a sportsbook's odds boost. Pick the book, add each leg of the boost (search a team, player or bet), then type the boosted odds. The win chance comes from the sharp book's fair prices in the last scan, so it's only as current as that scan. Games that have started aren't listed.</p>
+ <div class="filters"><label>Book <select id="bbk">${BKS.map(b=>`<option value="${esc(b)}"${b===bk?" selected":""}>${esc(BK[b]||b)}</option>`).join("")}</select></label><label>Find a leg <input id="bq" type="search" placeholder="e.g. Gibbs, Lakers, over 220" style="width:230px"></label><label><input id="bpr" type="checkbox" checked> player props</label></div>
  <div id="br"></div><h3 style="margin-top:14px">Your boost</h3><div id="bs"></div>
  <div class="filters"><label>Boosted odds <input id="bo" placeholder="+400" style="width:80px" inputmode="text"></label><label>Max wager $<input id="bm" type="number" min="1" value="25" style="width:70px"></label></div><div id="bv"></div>`;
- const legRow=(x,i,btn)=>{const g=G[x[0]];return `<tr><td data-l="Start">${t(g.s)}<div class="small muted">${esc(g.l||"")}</div></td><td data-l="Game">${esc(g.n)}</td><td data-l="Bet">${esc(x[1])}${x[5]?' <span class="pill">prop</span>':""}${x[4]?' <span class="pill neg">low confidence</span>':""}</td><td class="num" data-l="${esc(BN)}">${am(x[3])}</td><td class="num" data-l="Fair">${am(1/x[2])}<div class="small muted">${pct(x[2])}</div></td><td>${btn(i)}</td></tr>`};
- const head=`<thead><tr><th>Start</th><th>Game</th><th>Bet</th><th class="num">${esc(BN)}</th><th class="num">Fair</th><th></th></tr></thead>`;
+ const legRow=(x,i,btn)=>{const g=G[x[0]];return `<tr><td data-l="Start">${t(g.s)}<div class="small muted">${esc(g.l||"")}</div></td><td data-l="Game">${esc(g.n)}</td><td data-l="Bet">${esc(x[1])}${x[5]?' <span class="pill">prop</span>':""}${x[4]?' <span class="pill neg">low confidence</span>':""}</td><td class="num" data-l="${esc(BN())}">${x[3][bk]?am(x[3][bk]):'<span class="muted">not offered</span>'}</td><td class="num" data-l="Fair">${am(1/x[2])}<div class="small muted">${pct(x[2])}</div></td><td>${btn(i)}</td></tr>`};
+ const head=()=>`<thead><tr><th>Start</th><th>Game</th><th>Bet</th><th class="num">${esc(BN())}</th><th class="num">Fair</th><th></th></tr></thead>`;
  const search=()=>{const q=$("#bq").value.toLowerCase().split(/\s+/).filter(Boolean),pr=$("#bpr").checked;
   if(!q.length){$("#br").innerHTML=`<p class="small muted">${L.length} bets from ${G.length} games to search.</p>`;return}
   const hits=[];for(let i=0;i<L.length&&hits.length<30;i++){const x=L[i];if(x[5]&&!pr)continue;const h=(x[1]+" "+G[x[0]].n+" "+(G[x[0]].l||"")).toLowerCase();if(q.every(w=>h.includes(w)))hits.push(i)}
-  $("#br").innerHTML=hits.length?`<div style="overflow-x:auto"><table class="resp">${head}<tbody>${hits.map(i=>legRow(L[i],i,i=>sel.includes(i)?'<span class="small muted">added</span>':`<button data-add="${i}">Add</button>`)).join("")}</tbody></table></div>${hits.length===30?'<p class="small muted">First 30 matches: add a word to narrow it down.</p>':""}`:`<div class="empty">No match. Try fewer words, or the bet may not be priced by the sharp book.</div>`;
+  $("#br").innerHTML=hits.length?`<div style="overflow-x:auto"><table class="resp">${head()}<tbody>${hits.map(i=>legRow(L[i],i,i=>sel.includes(i)?'<span class="small muted">added</span>':`<button data-add="${i}">Add</button>`)).join("")}</tbody></table></div>${hits.length===30?'<p class="small muted">First 30 matches: add a word to narrow it down.</p>':""}`:`<div class="empty">No match. Try fewer words, or the bet may not be priced by the sharp book.</div>`;
   $("#br").querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{const i=+b.dataset.add;if(!sel.includes(i)&&sel.length<8)sel.push(i);search();calc()})};
  const calc=()=>{
-  $("#bs").innerHTML=sel.length?`<div style="overflow-x:auto"><table class="resp">${head}<tbody>${sel.map(i=>legRow(L[i],i,i=>`<button data-rm="${i}">Remove</button>`)).join("")}</tbody></table></div>`:`<p class="small muted">No legs yet. Search above and tap Add.</p>`;
+  $("#bs").innerHTML=sel.length?`<div style="overflow-x:auto"><table class="resp">${head()}<tbody>${sel.map(i=>legRow(L[i],i,i=>`<button data-rm="${i}">Remove</button>`)).join("")}</tbody></table></div>`:`<p class="small muted">No legs yet. Search above and tap Add.</p>`;
   $("#bs").querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{sel.splice(sel.indexOf(+b.dataset.rm),1);search();calc()});
   const dec=parseOdds($("#bo").value),mw=parseFloat($("#bm").value)||0,S=D.settings;
   if(!sel.length){$("#bv").innerHTML="";return}
-  const legs=sel.map(i=>L[i]),p=legs.reduce((a,x)=>a*x[2],1),reg=legs.reduce((a,x)=>a*x[3],1);
+  const legs=sel.map(i=>L[i]),p=legs.reduce((a,x)=>a*x[2],1),reg=legs.every(x=>x[3][bk])?legs.reduce((a,x)=>a*x[3][bk],1):null;
   const games=legs.map(x=>x[0]),sgp=new Set(games).size<games.length,low=legs.some(x=>x[4]);
-  let h=`<p>Fair chance it hits: <b>${pct(p)}</b>, so the fair odds are <b>${am(1/p)}</b>. The boost is +EV only if it pays <b>better than ${am(1/p)}</b>.`+(legs.length>1&&!sgp?` A regular ${esc(BN)} parlay of these legs would pay about ${am(reg)}.`:"")+`</p>`;
+  let h=`<p>Fair chance it hits: <b>${pct(p)}</b>, so the fair odds are <b>${am(1/p)}</b>. The boost is +EV only if it pays <b>better than ${am(1/p)}</b>.`+(legs.length>1&&!sgp&&reg?` A regular ${esc(BN())} parlay of these legs would pay about ${am(reg)}.`:"")+(legs.some(x=>!x[3][bk])?` <span class="small muted">Some legs aren't in ${esc(BN())}'s regular markets; that's fine for a boost, since the win chance comes from the sharp book.</span>`:"")+`</p>`;
   if(dec){const ev=p*dec-1,cap=legs.length>1?0.01:S.max_stake_pct,k=Math.max(0,ev/(dec-1))*S.kelly_multiplier,stake=Math.min(roundStake(S.bankroll*Math.min(k,cap)),mw||Infinity);
    h+=`<p><span class="pill ${ev>0?"pos":"neg"}" style="font-size:1.05em">${spct(ev)}</span> at ${am(dec)}: `+(ev>0?`worth it. Expected profit about <b>${money(ev*Math.max(stake,0))}</b> on a <b>${money(stake)}</b> bet`+(stake>=mw&&mw?" (the max wager)":"")+`, but it still loses ${pct(1-p,0)} of the time.`:`skip it. Even boosted, it pays less than the bet is worth: you'd lose about ${money(-ev*(mw||25))} per ${money(mw||25)} on average.`)+`</p>`}
   else h+=`<p class="small muted">Type the boosted odds, like +400, to see if it's worth it.</p>`;
@@ -555,7 +558,7 @@ function boostsTab(){const B=D.boosts||{legs:[],games:[]};
   if(low)h+=`<p class="small"><b>Low-confidence leg:</b> the sharp book's price on it has a big margin or a low limit, so its fair chance is less certain.</p>`;
   h+=`<p class="small muted">Assumes every leg's fair price from the last scan (${D.last_scan?ago(D.last_scan.ts):"?"}) still holds. Lineup news since then can change it. Stakes are ${S.kelly_multiplier}× Kelly, capped at ${pct(legs.length>1?0.01:S.max_stake_pct,0)} of your bankroll and the max wager. Not financial advice.</p>`;
   $("#bv").innerHTML=h};
- $("#bq").addEventListener("input",search);$("#bpr").addEventListener("change",search);$("#bo").addEventListener("input",calc);$("#bm").addEventListener("input",calc);search();calc()}
+ $("#bbk").addEventListener("change",e=>{bk=e.target.value;search();calc()});$("#bq").addEventListener("input",search);$("#bpr").addEventListener("change",search);$("#bo").addEventListener("input",calc);$("#bm").addEventListener("input",calc);search();calc()}
 function parlaysTab(){
  const fee=new Set(D.fee_books||[]);
  // +EV legs: the board's main pick per side, reliable fair price, not suspicious

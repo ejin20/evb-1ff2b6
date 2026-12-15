@@ -59,5 +59,7 @@
   "stake_round": 0.5,
   "confirm_books": [
     "circasports"
-  ]
+  ],
+  "min_arb_profit": 0.01,
+  "arb_total_stake": 20
 }

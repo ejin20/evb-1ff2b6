@@ -279,7 +279,8 @@ def test_end_to_end():
         soft = {d["book"]: d for d in data0["softness"]}
         bz = data0["boosts"]
         check("boost checker lists the main book's bets with fair chances",
-              bz["book"] == "draftkings" and len(bz["legs"]) > 0 and all(0 < x[2] < 1 for x in bz["legs"]), bz.get("book"))
+              bz["book"] == "draftkings" and len(bz["legs"]) > 0 and all(0 < x[2] < 1 for x in bz["legs"])
+              and all(isinstance(x[3], dict) and x[3] for x in bz["legs"]), bz.get("book"))
         check("boost checker includes game lines and props",
               any(x[5] == 0 for x in bz["legs"]) and any(x[5] == 1 for x in bz["legs"]))
         check("boost checker labels props with the player's name",
