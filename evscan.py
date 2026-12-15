@@ -39,7 +39,8 @@ DEFAULT_CONFIG = {
     "api_key": "",
     "leagues": [],
     "sharp_books": ["pinnacle"],
-    "confirm_books": [],           # second-opinion sharp books: confirm or dispute flags, never averaged in
+    "confirm_books": [],
+    "confirm_dispute_edge": -0.01,  # a second-opinion book disputes a bet only if it's below this edge there           # second-opinion sharp books: confirm or dispute flags, never averaged in
     "target_books": ["draftkings", "fanduel", "betmgm", "caesars", "fanatics"],
     "devig_method": "multiplicative",
     "min_edge": 0.02,
@@ -362,7 +363,8 @@ def cmd_scan(args, cfg, store) -> int:
     for cb in cfg.get("confirm_books", []):
         second = engine.fair_lines(quotes, markets, [cb], cfg["devig_method"],
                                    float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
-        engine.apply_second_opinion([f for f in flags if not f.confirm], second, cb)
+        engine.apply_second_opinion([f for f in flags if not f.confirm], second, cb,
+                                    dispute_below=float(cfg.get("confirm_dispute_edge", -0.01)))
     for f in fixtures.values():
         f["league"] = league_of.get(f["tournament_id"])
     arbs = engine.find_arbs(quotes, markets, fixtures, cfg, now)
@@ -427,6 +429,13 @@ def cmd_scan(args, cfg, store) -> int:
           f"{'' if not cfg.get('include_player_props') else f' ({sum(1 for f in good_bets if f.player_key != chr(48))} high-confidence player props)'}"
           f". Used {budget.run_used} requests; "
           f"{budget.remaining()} left this month.")
+    if cfg.get("confirm_books"):
+        sharp_ok = [f for f in flags if not f.suspicious
+                    and not report.low_confidence(f.sharp_vig, f.sharp_limit, f.player_key, cfg)]
+        cnt = {k: sum(1 for f in sharp_ok if f.confirm == k) for k in ("confirmed", "neutral", "disputed", "")}
+        print(f"  second opinion ({', '.join(cfg['confirm_books'])}) on {len(sharp_ok)} bets that pass Pinnacle's checks: "
+              f"{cnt['confirmed']} confirmed, {cnt['neutral']} about even, {cnt['disputed']} disputed "
+              f"(moved to low confidence), {cnt['']} not priced")
     if not fair and fixtures:
         print("  ! no sharp markets could be priced: check sharp_books and that the sharp book covers these leagues")
     for f in good_bets[:5]:

@@ -445,9 +445,10 @@ def arb_rows(arbs: List[Arb], markets: Dict[int, Dict], fixtures: Dict[str, Dict
 
 
 def apply_second_opinion(flags: List["Flag"], second: Dict[Tuple[str, int, str], "FairLine"], book: str,
-                         min_edge: float = 0.0) -> None:
+                         min_edge: float = 0.0, dispute_below: float = -0.01) -> None:
     """Check each flagged bet against a second sharp book's no-vig price (not averaged in).
-    The bet is "confirmed" if it's still +EV at that book's fair price, "disputed" if not."""
+    "confirmed" if it's still +EV there, "disputed" only if it's clearly -EV there (below
+    dispute_below), "neutral" in between. Bets the second book doesn't price are left alone."""
     for f in flags:
         fl = second.get((f.fixture_id, f.market_id, str(f.player_key)))
         if fl is None or f.outcome_id not in fl.outcome_ids:
@@ -458,6 +459,9 @@ def apply_second_opinion(flags: List["Flag"], second: Dict[Tuple[str, int, str],
         if ec > min_edge:
             f.confirm = "confirmed"
             f.confirm_note = f"{book} agrees: fair {fair_am:+.0f}, edge {ec:+.1%} there too"
-        else:
+        elif ec < dispute_below:
             f.confirm = "disputed"
             f.confirm_note = f"{book} disagrees: its fair price is {fair_am:+.0f}, so the edge is {ec:+.1%} by its numbers"
+        else:
+            f.confirm = "neutral"
+            f.confirm_note = f"{book} is about even on it: fair {fair_am:+.0f}, edge {ec:+.1%} there"

@@ -453,9 +453,12 @@ def test_second_opinion():
     mk = lambda: Flag(**{k: v for k, v in base.items() if k in names})
     agree = {("F", 101, "0"): FairLine("F", 101, "0", [1, 2], [0.49, 0.51], ["circasports"], 0.04, None)}
     disagree = {("F", 101, "0"): FairLine("F", 101, "0", [1, 2], [0.46, 0.54], ["circasports"], 0.04, None)}
-    a, d, n = mk(), mk(), mk()
+    even = {("F", 101, "0"): FairLine("F", 101, "0", [1, 2], [0.475, 0.525], ["circasports"], 0.04, None)}
+    a, d, n, e = mk(), mk(), mk(), mk()
     apply_second_opinion([a], agree, "circasports")
     apply_second_opinion([d], disagree, "circasports")
+    apply_second_opinion([e], even, "circasports")
+    check("about even at the second book's price (within 1%): neutral, not disputed", e.confirm == "neutral", e.confirm_note)
     apply_second_opinion([n], {}, "circasports")
     check("still +EV at the second book's price: confirmed", a.confirm == "confirmed", a.confirm_note)
     check("not +EV at the second book's price: disputed", d.confirm == "disputed", d.confirm_note)

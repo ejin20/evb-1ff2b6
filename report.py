@@ -450,6 +450,7 @@ function draw(){
   if(Math.abs(r.last_price-r.first_price)>1e-9)mv.push(`${esc(r.book)} ${am(r.first_price)} → ${am(r.last_price)}`);
   const notes=[];if(r.lag_note)notes.push(`<span class="pill pos" title="${esc(r.lag_note)}">⚡ ${esc(r.book)} behind</span> <span class="small">${esc(r.lag_note)}. Bet soon: these close fast.</span><br>`);
   if(r.confirm==="confirmed")notes.push(`<span class="pill pos" title="${esc(r.confirm_note||"")}">✓ confirmed by 2 sharp books</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
+  if(r.confirm==="neutral")notes.push(`<span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.confirm==="disputed")notes.push(`<span class="pill neg" title="${esc(r.confirm_note||"")}">second sharp book disagrees</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.suspicious)notes.push(`<span class="pill warnp">check line</span>`);
   if(lowConf(r))notes.push(`<span class="pill warnp" title="The sharp book's margin is high or its betting limit is low, so its fair price is a weaker benchmark">low confidence</span>`);
