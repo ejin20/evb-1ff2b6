@@ -598,7 +598,7 @@ def _outcome_ids_from_prices(store: Store, fid: str, mid: int, pk: str) -> List[
 def print_confidence_check(store, cfg) -> None:
     """Why the live flags are low confidence: the sharp book's margin, its limit, or a dispute."""
     rows = [dict(r) for r in store.db.execute(
-        "SELECT player_key, sharp_vig, sharp_limit, confirm, last_edge, book, market_id FROM flags WHERE live=1")]
+        "SELECT flag_id, player_key, sharp_vig, sharp_limit, confirm, last_edge, book, market_id FROM flags WHERE live=1")]
     if not rows:
         return
     why = {"margin": 0, "limit": 0, "disputed": 0, "ok": 0}
@@ -621,6 +621,14 @@ def print_confidence_check(store, cfg) -> None:
           f"{why['limit']} sharp limit too low, {why['disputed']} disputed")
     print(f"    sharp limits: min {lims[0] if lims else None}, median {med(lims)}, max {lims[-1] if lims else None}"
           f" ({len(rows) - len(lims)} missing); sharp margins: median {med(vigs):.1%}, max {vigs[-1]:.1%}")
+    loose = [r for r in rows if r["confirm"] != "disputed" and (r["sharp_vig"] or 0) <= 0.08
+             and not (r["sharp_limit"] is not None and r["sharp_limit"] < 150)]
+    votes = {k: sum(1 for r in loose if (r["confirm"] or "") == k) for k in ("confirmed", "neutral", "")}
+    print(f"    with Pinnacle margin up to 8%: {len(loose)} flags, Circa: {votes['confirmed']} confirmed, "
+          f"{votes['neutral']} about even, {votes['']} not priced")
+    for r in sorted((r for r in loose if r["confirm"] == "confirmed"), key=lambda r: -r["last_edge"])[:8]:
+        print(f"      confirmed: {r['book']} edge {r['last_edge']:+.1%}, margin {r['sharp_vig']:.1%}, "
+              f"limit {r['sharp_limit']}, {'prop' if str(r['player_key']) != '0' else 'game line'}, flag {r['flag_id']}")
     print(f"    props {sum(1 for r in rows if str(r['player_key']) != '0')}, game lines "
           f"{sum(1 for r in rows if str(r['player_key']) == '0')}")
 
