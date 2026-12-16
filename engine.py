@@ -150,6 +150,8 @@ def fix_link(url: Optional[str]) -> Optional[str]:
       game page instead, where the bet is one tap away. New-style IDs (0QA...) work as bet slips."""
     if not url:
         return url
+    if "pointsbet.com" in url:   # OddsPapi's Fanatics links still point at PointsBet's old Australian site
+        return "https://sportsbook.fanatics.com/"
     if "draftkings.com/event/" in url and "outcomes=0ML" in url:
         return url.split("?", 1)[0]
     return url.replace("#", "%23")

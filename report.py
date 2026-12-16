@@ -447,7 +447,7 @@ function groupRows(rows){const g=new Map();
   const books=rs.filter(r=>r!==p&&r.market_id===p.market_id&&r.outcome_id===p.outcome_id);
   const lines=rs.filter(r=>r!==p&&!(r.market_id===p.market_id&&r.outcome_id===p.outcome_id));
   return {p,books,lines,n:rs.length}})}
-function fixLink(u){return /draftkings\.com\/event\/.*outcomes=0ML/.test(u)?u.split("?")[0]:u.replace(/#/g,"%23")}
+function fixLink(u){if(/pointsbet\.com/.test(u))return "https://sportsbook.fanatics.com/";return /draftkings\.com\/event\/.*outcomes=0ML/.test(u)?u.split("?")[0]:u.replace(/#/g,"%23")}
 function bookLink(r){return r.betslip&&/^https?:/.test(r.betslip)?`<a href="${esc(fixLink(r.betslip))}" target="_blank" rel="noopener">${esc(r.book)}</a>`:esc(r.book)}
 function lineTxt(r){return betLabel(r)[0]}
 function draw(){
