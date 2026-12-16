@@ -595,9 +595,22 @@ def _outcome_ids_from_prices(store: Store, fid: str, mid: int, pk: str) -> List[
     return sorted(r[0] for r in rows)
 
 
+def print_bonus_picks(store, cfg, n: int = 8) -> None:
+    """The same ranking as the board's Promos tab in Bonus bet mode, for reading from a log."""
+    from labels import bet_label
+    pool = report.promo_pool(store, cfg)
+    for book in dict.fromkeys(r["book"] for r in pool):
+        rows = sorted((r for r in pool if r["book"] == book), key=lambda r: -r["conv"])[:n]
+        print(f"  best bonus-bet uses at {book} (keeps = share of the bonus you'd expect to turn into cash):")
+        for r in rows:
+            am = em.decimal_to_american(r["price"])
+            print(f"    keeps {r['conv']:.0%}  {am:+d}  {bet_label(r)}  ({r['p1_name']} v {r['p2_name']}, {r['start']})")
+
+
 def cmd_report(args, cfg, store) -> None:
     path = report.build(store, cfg, cfg["board_path"])
     print(path)
+    print_bonus_picks(store, cfg)
     if args.open:
         webbrowser.open(pathlib.Path(path).resolve().as_uri())
 
