@@ -660,6 +660,13 @@ def print_confidence_check(store, cfg) -> None:
           f"{sum(1 for r in rows if str(r['player_key']) == '0')}")
 
 
+def print_link_samples(store, n: int = 3) -> None:
+    for (book,) in store.db.execute("SELECT DISTINCT book FROM flags WHERE live=1"):
+        links = [r[0] for r in store.db.execute(
+            "SELECT betslip FROM flags WHERE live=1 AND book=? ORDER BY last_edge DESC LIMIT ?", (book, n))]
+        print(f"  link samples {book}: {links}")
+
+
 def print_bonus_picks(store, cfg, n: int = 8) -> None:
     """The same ranking as the board's Promos tab in Bonus bet mode, for reading from a log."""
     from labels import bet_label
@@ -677,6 +684,7 @@ def cmd_report(args, cfg, store) -> None:
     print(path)
     print_bonus_picks(store, cfg)
     print_confidence_check(store, cfg)
+    print_link_samples(store)
     if args.open:
         webbrowser.open(pathlib.Path(path).resolve().as_uri())
 
