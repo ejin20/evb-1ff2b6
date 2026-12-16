@@ -595,6 +595,36 @@ def _outcome_ids_from_prices(store: Store, fid: str, mid: int, pk: str) -> List[
     return sorted(r[0] for r in rows)
 
 
+def print_confidence_check(store, cfg) -> None:
+    """Why the live flags are low confidence: the sharp book's margin, its limit, or a dispute."""
+    rows = [dict(r) for r in store.db.execute(
+        "SELECT player_key, sharp_vig, sharp_limit, confirm, last_edge, book, market_id FROM flags WHERE live=1")]
+    if not rows:
+        return
+    why = {"margin": 0, "limit": 0, "disputed": 0, "ok": 0}
+    for r in rows:
+        prop = str(r["player_key"]) != "0"
+        rv = float(cfg.get("prop_reliable_sharp_vig" if prop else "reliable_sharp_vig", 0.065 if prop else 0.045))
+        ll = float(cfg.get("prop_low_sharp_limit" if prop else "low_sharp_limit", 250 if prop else 500))
+        if r["confirm"] == "disputed":
+            why["disputed"] += 1
+        elif (r["sharp_vig"] or 0) > rv:
+            why["margin"] += 1
+        elif r["sharp_limit"] is not None and r["sharp_limit"] < ll:
+            why["limit"] += 1
+        else:
+            why["ok"] += 1
+    lims = sorted(r["sharp_limit"] for r in rows if r["sharp_limit"] is not None)
+    vigs = sorted(r["sharp_vig"] or 0 for r in rows)
+    med = lambda xs: xs[len(xs) // 2] if xs else None
+    print(f"  confidence check on {len(rows)} live flags: {why['ok']} pass, {why['margin']} sharp margin too high, "
+          f"{why['limit']} sharp limit too low, {why['disputed']} disputed")
+    print(f"    sharp limits: min {lims[0] if lims else None}, median {med(lims)}, max {lims[-1] if lims else None}"
+          f" ({len(rows) - len(lims)} missing); sharp margins: median {med(vigs):.1%}, max {vigs[-1]:.1%}")
+    print(f"    props {sum(1 for r in rows if str(r['player_key']) != '0')}, game lines "
+          f"{sum(1 for r in rows if str(r['player_key']) == '0')}")
+
+
 def print_bonus_picks(store, cfg, n: int = 8) -> None:
     """The same ranking as the board's Promos tab in Bonus bet mode, for reading from a log."""
     from labels import bet_label
@@ -611,6 +641,7 @@ def cmd_report(args, cfg, store) -> None:
     path = report.build(store, cfg, cfg["board_path"])
     print(path)
     print_bonus_picks(store, cfg)
+    print_confidence_check(store, cfg)
     if args.open:
         webbrowser.open(pathlib.Path(path).resolve().as_uri())
 
