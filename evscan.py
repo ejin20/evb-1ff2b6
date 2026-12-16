@@ -40,7 +40,9 @@ DEFAULT_CONFIG = {
     "leagues": [],
     "sharp_books": ["pinnacle"],
     "confirm_books": [],
-    "confirm_dispute_edge": -0.01,  # a second-opinion book disputes a bet only if it's below this edge there           # second-opinion sharp books: confirm or dispute flags, never averaged in
+    "confirm_dispute_edge": -0.01,
+    "confirmed_max_sharp_vig": 0.08,   # Pinnacle margin allowed when Circa confirms (else the strict caps)
+    "confirmed_min_sharp_limit": 150,  # a second-opinion book disputes a bet only if it's below this edge there           # second-opinion sharp books: confirm or dispute flags, never averaged in
     "target_books": ["draftkings", "fanduel", "betmgm", "caesars", "fanatics"],
     "devig_method": "multiplicative",
     "min_edge": 0.02,
@@ -436,6 +438,10 @@ def cmd_scan(args, cfg, store) -> int:
         print(f"  second opinion ({', '.join(cfg['confirm_books'])}) on {len(sharp_ok)} bets that pass Pinnacle's checks: "
               f"{cnt['confirmed']} confirmed, {cnt['neutral']} about even, {cnt['disputed']} disputed "
               f"(moved to low confidence), {cnt['']} not priced")
+    tier = lambda f: report.confidence_tier(f.sharp_vig, f.sharp_limit, f.player_key, cfg, f.confirm)
+    print(f"  super high confidence (strict Pinnacle checks + Circa confirms): "
+          f"{sum(1 for f in good_bets if tier(f) == 'super')} of the {len(good_bets)} high-confidence bets")
+    good_bets.sort(key=lambda f: (tier(f) != "super", -f.edge))
     if not fair and fixtures:
         print("  ! no sharp markets could be priced: check sharp_books and that the sharp book covers these leagues")
     for f in good_bets[:5]:
@@ -444,7 +450,8 @@ def cmd_scan(args, cfg, store) -> int:
               f"  {bet_text(f, markets.get(f.market_id) or {}, fx, names.get(str(f.player_key)))}"
               f"  ({fx.get('p1_name') or fx.get('p1_id')} v {fx.get('p2_name') or fx.get('p2_id')})"
               + ("  [BOOK BEHIND: sharp line moved]" if f.lag_note else "")
-              + ("  [CONFIRMED by 2 sharp books]" if f.confirm == "confirmed" else ""))
+              + ("  [SUPER HIGH CONFIDENCE]" if tier(f) == "super" else
+                 "  [CONFIRMED by 2 sharp books]" if f.confirm == "confirmed" else ""))
     to_alert = good_bets if not cfg.get("alert_low_confidence") else [f for f in flags if not f.suspicious]
     if not cfg.get("alert_props"):
         to_alert = [f for f in to_alert if f.player_key == "0"]   # props stay off alerts until they prove out
@@ -492,7 +499,9 @@ def send_alerts(cfg, store, ts: float, bets, markets) -> None:
                    WHERE fl.fixture_id=? AND fl.market_id=? AND fl.outcome_id=? AND fl.player_key=? AND fl.book=?""",
                              (f.fixture_id, f.market_id, f.outcome_id, f.player_key, f.book)).fetchone()
         if r is not None and abs(r["first_ts"] - ts) < 1e-6:   # new this scan, not an old flag still live
-            rows.append(dict(r))
+            d = dict(r)
+            d["tier"] = report.confidence_tier(d["sharp_vig"], d["sharp_limit"], d["player_key"], cfg, d.get("confirm"))
+            rows.append(d)
     if not rows:
         print("  phone alerts: no new bets to send")
         return
@@ -629,6 +638,24 @@ def print_confidence_check(store, cfg) -> None:
     for r in sorted((r for r in loose if r["confirm"] == "confirmed"), key=lambda r: -r["last_edge"])[:8]:
         print(f"      confirmed: {r['book']} edge {r['last_edge']:+.1%}, margin {r['sharp_vig']:.1%}, "
               f"limit {r['sharp_limit']}, {'prop' if str(r['player_key']) != '0' else 'game line'}, flag {r['flag_id']}")
+    from labels import bet_label
+    markets = engine.parse_markets(store.kv_get("markets") or [])
+    names = store.kv_get("player_names") or {}
+    tiers = [(report.confidence_tier(r["sharp_vig"], r["sharp_limit"], r["player_key"], cfg, r["confirm"]), r)
+             for r in store.db.execute("""SELECT fl.*, fx.p1_name, fx.p2_name FROM flags fl JOIN fixtures fx
+                                          USING(fixture_id) WHERE fl.live=1 AND fl.suspicious=0
+                                          ORDER BY fl.last_edge DESC""")]
+    for t, r in tiers:
+        if t == "low":
+            continue
+        meta = markets.get(r["market_id"]) or {}
+        lab = bet_label({"market_type": meta.get("type"), "period": meta.get("period"), "handicap": meta.get("handicap"),
+                         "market_name": meta.get("name"), "player_key": r["player_key"],
+                         "outcome_name": (meta.get("outcomes") or {}).get(r["outcome_id"], r["outcome_id"]),
+                         "player_name": r["player_name"] if "player_name" in r.keys() and r["player_name"] else names.get(str(r["player_key"])),
+                         "p1_name": r["p1_name"], "p2_name": r["p2_name"]})
+        print(f"      {t.upper():5} {r['book']:<10} {em.fmt_american(r['last_price']):>5}  edge {r['last_edge']:+.1%}  "
+              f"{lab}  ({r['p1_name']} v {r['p2_name']})")
     print(f"    props {sum(1 for r in rows if str(r['player_key']) != '0')}, game lines "
           f"{sum(1 for r in rows if str(r['player_key']) == '0')}")
 

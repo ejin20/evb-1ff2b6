@@ -12,15 +12,31 @@ import ev_math as em
 import tracker
 
 
-def low_confidence(sharp_vig, sharp_limit, player_key, cfg, confirm=None) -> bool:
-    """A fair price is a weaker benchmark when the sharp book's margin is high or its limit low.
-    Player props get their own (looser) thresholds: sharp books price them with more margin."""
+def confidence_tier(sharp_vig, sharp_limit, player_key, cfg, confirm=None) -> str:
+    """How far to trust a flag's fair price:
+    - "super": passes the strict Pinnacle checks (low margin, real limit) AND the second-opinion
+      sharp book (Circa) independently confirms the edge
+    - "high": passes the strict Pinnacle checks, or Pinnacle's margin is up to 8% (limit at least
+      $150) and Circa confirms the edge
+    - "low": everything else, including any bet Circa clearly disputes
+    Player props get their own (looser) strict thresholds: sharp books price them with more margin."""
+    if confirm == "disputed":   # a second sharp book says the edge isn't there
+        return "low"
     prop = str(player_key or "0") != "0"
     rv = float(cfg.get("prop_reliable_sharp_vig" if prop else "reliable_sharp_vig", 0.065 if prop else 0.045))
     ll = float(cfg.get("prop_low_sharp_limit" if prop else "low_sharp_limit", 250 if prop else 500))
-    if confirm == "disputed":   # a second sharp book says the edge isn't there
-        return True
-    return (sharp_vig or 0) > rv or (sharp_limit is not None and sharp_limit < ll)
+    vig = sharp_vig or 0
+    strict = vig <= rv and not (sharp_limit is not None and sharp_limit < ll)
+    if strict:
+        return "super" if confirm == "confirmed" else "high"
+    if (confirm == "confirmed" and vig <= float(cfg.get("confirmed_max_sharp_vig", 0.08))
+            and not (sharp_limit is not None and sharp_limit < float(cfg.get("confirmed_min_sharp_limit", 150)))):
+        return "high"
+    return "low"
+
+
+def low_confidence(sharp_vig, sharp_limit, player_key, cfg, confirm=None) -> bool:
+    return confidence_tier(sharp_vig, sharp_limit, player_key, cfg, confirm) == "low"
 
 
 def _group_stats(rows: List[Dict[str, Any]], key: str) -> List[Dict[str, Any]]:
@@ -274,6 +290,7 @@ def collect(store, cfg) -> Dict[str, Any]:
         first = store.first_fair(d["fixture_id"], d["market_id"], d["outcome_id"], d["player_key"])
         d["market_first_fair"] = first["fair_p"] if first else None
         d["market_first_ts"] = first["ts"] if first else None
+        d["tier"] = confidence_tier(d["sharp_vig"], d["sharp_limit"], d["player_key"], cfg, d.get("confirm"))
         board.append(d)
 
     graded = [dict(r) for r in store.db.execute("""SELECT fl.*, fx.league, fx.p1_name, fx.p2_name,
@@ -284,7 +301,7 @@ def collect(store, cfg) -> Dict[str, Any]:
     for g in graded:
         g["suspicious"] = int(g["first_edge"] > sus_edge)
     for g in graded:
-        g["confidence"] = "low" if low_confidence(g["sharp_vig"], g["sharp_limit"], g["player_key"], cfg, g.get("confirm")) else "high"
+        g["confidence"] = confidence_tier(g["sharp_vig"], g["sharp_limit"], g["player_key"], cfg, g.get("confirm"))
         g["kind"] = "player prop" if str(g["player_key"]) != "0" else "game line"
     clean = dedupe_positions([g for g in graded if not g["suspicious"]], "first_edge")
     ci = em.mean_ci([g["clv"] for g in clean])
@@ -407,7 +424,7 @@ const partial=r=>r.period&&!["result","fulltime"].includes(String(r.period));
 function bet(r){let [s,sub]=betLabel(r);if(r.player_name)s=r.player_name+" "+s;
  return `<b>${esc(s)}</b>${partial(r)?' <span class="pill warnp">part of game</span>':""}${isProp(r)?' <span class="pill warnp" title="Player props are new in the scanner: check the Results tab before trusting them">prop · new</span>':""}<div class="small muted">${esc(sub)} · ${esc(r.market_name)}</div>`}
 const isProp=r=>String(r.player_key??"0")!=="0";
-const lowConf=r=>{const S=D.settings,pr=isProp(r);return r.sharp_vig>(pr?S.prop_reliable_sharp_vig:S.reliable_sharp_vig)||(r.sharp_limit!=null&&r.sharp_limit<(pr?S.prop_low_sharp_limit:S.low_sharp_limit))};
+const lowConf=r=>{if(r.tier)return r.tier==="low";const S=D.settings,pr=isProp(r);return r.sharp_vig>(pr?S.prop_reliable_sharp_vig:S.reliable_sharp_vig)||(r.sharp_limit!=null&&r.sharp_limit<(pr?S.prop_low_sharp_limit:S.low_sharp_limit))};
 const STATS={points:"points",rebounds:"rebounds",assists:"assists",threes:"threes",ptsass:"pts + ast",ptsreb:"pts + reb",rebass:"reb + ast",ptsrebass:"pts + reb + ast",passyards:"passing yards",rushyards:"rushing yards",receivingyards:"receiving yards",rushrec:"rush + rec yards",receptions:"receptions",passattempts:"pass attempts",passcompletions:"completions",rushattempts:"rush attempts",passtds:"passing TDs",interceptions:"interceptions",tacass:"tackles + assists",kickingpoints:"kicking points",longestpasscomp:"longest completion",longestrushyards:"longest rush",longestreception:"longest reception",kills:"kills",headshots:"headshots"};
 const statName=mt=>{const k=String(mt||"").split("-").slice(1).join("-");return STATS[k]||k};
 function sub(){const ls=D.last_scan;$("#sub").innerHTML=`Updated ${new Date(D.generated*1000).toLocaleString()}`+
@@ -440,7 +457,7 @@ function draw(){
  const rows=D.board.filter(r=>(!b||r.book===b)&&(!l||r.league===l)&&kindOk(r)&&r.last_edge>=me&&(ss||!r.suspicious)&&(sc||!lowConf(r)));
  const hiddenG=groupRows(D.board.filter(r=>!sc&&kindOk(r)&&lowConf(r)&&(ss||!r.suspicious))).length;
  const G=groupRows(rows);
- const lag=x=>(x.p.lag_note&&x.p.live?2:0)+(x.p.confirm==="confirmed"&&x.p.live?1:0);
+ const lag=x=>(x.p.tier==="super"?4:0)+(x.p.lag_note&&x.p.live?2:0)+(x.p.confirm==="confirmed"&&x.p.live?1:0);
  G.sort(so==="time"?(x,y)=>String(x.p.start).localeCompare(String(y.p.start))||y.p.last_edge-x.p.last_edge:(x,y)=>lag(y)-lag(x)||y.p.last_edge-x.p.last_edge);
  if(!G.length){$("#tb").innerHTML=`<div class="empty">No flags right now${D.board.length?" with these filters":""}${hiddenG?` (${hiddenG} low-confidence bet${hiddenG>1?"s":""} hidden)`:""}. Most scans find few or none; that's normal when books agree with the sharp price.</div>`;return}
  const cards=[];
@@ -453,6 +470,7 @@ function draw(){
   if(r.confirm==="neutral")notes.push(`<span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.confirm==="disputed")notes.push(`<span class="pill neg" title="${esc(r.confirm_note||"")}">second sharp book disagrees</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.suspicious)notes.push(`<span class="pill warnp">check line</span>`);
+  if(r.tier==="super")notes.push(`<span class="pill" style="background:#1a7f37;color:#fff;font-weight:700" title="Passes the strictest checks: Pinnacle's price is tight with a real limit, and Circa independently confirms the edge">★ SUPER HIGH CONFIDENCE</span><br>`);
   if(lowConf(r))notes.push(`<span class="pill warnp" title="The sharp book's margin is high or its betting limit is low, so its fair price is a weaker benchmark">low confidence</span>`);
   notes.push(`<span class="small muted">first seen ${ago(r.first_ts)}, in ${r.seen_count} scan${r.seen_count>1?"s":""} · sharp vig ${pct(r.sharp_vig)}</span>`);
   const also=books.length?`<div class="small muted" style="margin-top:3px">Also at ${books.map(x=>`${bookLink(x)} ${am(x.last_price)} (${spct(x.last_edge)}, ID ${x.flag_id})`).join(", ")}</div>`:"";

@@ -464,6 +464,12 @@ def test_second_opinion():
     check("not +EV at the second book's price: disputed", d.confirm == "disputed", d.confirm_note)
     check("second book doesn't price it: unchanged", n.confirm == "")
     import report
+    T = report.confidence_tier
+    check("strict Pinnacle checks + Circa confirms: super", T(0.03, 1000, "0", {}, "confirmed") == "super")
+    check("strict Pinnacle checks alone: high", T(0.03, 1000, "0", {}, None) == "high")
+    check("7% Pinnacle prop margin, $190 limit, Circa confirms: high", T(0.069, 190, "P", {}, "confirmed") == "high")
+    check("7% Pinnacle prop margin without Circa: low", T(0.069, 190, "P", {}, None) == "low")
+    check("over 8% margin stays low even if Circa confirms", T(0.09, 1000, "P", {}, "confirmed") == "low")
     check("a disputed bet counts as low confidence",
           report.low_confidence(0.03, 1000, "0", {}, "disputed") and not report.low_confidence(0.03, 1000, "0", {}, "confirmed"))
 

@@ -58,7 +58,8 @@ def local_time(iso: Optional[str]) -> str:
 def format_alert(r: Dict[str, Any]) -> Dict[str, str]:
     """r: a flags row joined with its fixture (needs last_edge, last_price, last_fair_p, stake, flag_id...)."""
     label = bet_label(r)
-    title = ("Line move! " if r.get("lag_note") else "") + ("✓✓ " if r.get("confirm") == "confirmed" else "") \
+    title = ("SUPER HIGH CONFIDENCE: " if r.get("tier") == "super" else "") + ("Line move! " if r.get("lag_note") else "") \
+        + ("2 sharps agree: " if r.get("confirm") == "confirmed" and r.get("tier") != "super" else "") \
         + f"{r['last_edge']:+.1%} {r['book']}: {label}"
     body = (f"{label} at {r['book']} {em.fmt_american(r['last_price'])} "
             f"(fair {em.fmt_american(1 / r['last_fair_p'])})\n"
@@ -77,7 +78,8 @@ def notify_new_bets(cfg: Dict[str, Any], rows: List[Dict[str, Any]], max_each: i
     errors = []
     for r in rows[:max_each]:
         a = format_alert(r)
-        err = send(topic, a["title"], a["body"], a["click"], priority=4 if r["last_edge"] >= 0.04 or r.get("lag_note") else 3,
+        err = send(topic, a["title"], a["body"], a["click"], priority=5 if r.get("tier") == "super" else 4 if r["last_edge"] >= 0.04 or r.get("lag_note") else 3,
+                   tags="star,moneybag" if r.get("tier") == "super" else "moneybag",
                    server=server)
         if err:
             errors.append(err)
