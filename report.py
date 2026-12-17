@@ -397,9 +397,9 @@ details summary{cursor:pointer;color:var(--accent)}details div{padding:2px 0}tab
 }
 </style></head><body>
 <header><h1>EV Board</h1><div class="sub" id="sub"></div>
-<nav><button class="on" data-t="board">Board</button><button data-t="odds">Odds</button><button data-t="parlays">Parlays</button><button data-t="promos">Promos</button><button data-t="boosts">Boosts</button><button data-t="arbs">Arbs</button><button data-t="results">Results</button><button data-t="about">How to read</button></nav></header>
+<nav><button class="on" data-t="board">Board</button><button data-t="odds">Odds</button><button data-t="parlays">Parlays</button><button data-t="promos">Promos</button><button data-t="boosts">Boosts</button><button data-t="plan">Bonus plan</button><button data-t="arbs">Arbs</button><button data-t="results">Results</button><button data-t="about">How to read</button></nav></header>
 <main>
-<section id="board"></section><section id="odds" hidden></section><section id="parlays" hidden></section><section id="promos" hidden></section><section id="boosts" hidden></section><section id="arbs" hidden></section><section id="results" hidden></section><section id="about" hidden></section>
+<section id="board"></section><section id="odds" hidden></section><section id="parlays" hidden></section><section id="promos" hidden></section><section id="boosts" hidden></section><section id="plan" hidden></section><section id="arbs" hidden></section><section id="results" hidden></section><section id="about" hidden></section>
 </main>
 <script>
 const D=/*DATA*/null;
@@ -578,6 +578,53 @@ function boostsTab(){const B=D.boosts||{legs:[],games:[]};
   h+=`<p class="small muted">Assumes every leg's fair price from the last scan (${D.last_scan?ago(D.last_scan.ts):"?"}) still holds. Lineup news since then can change it. Stakes are ${S.kelly_multiplier}× Kelly, capped at ${pct(legs.length>1?0.01:S.max_stake_pct,0)} of your bankroll and the max wager. Not financial advice.</p>`;
   $("#bv").innerHTML=h};
  $("#bbk").addEventListener("change",e=>{bk=e.target.value;search();calc()});$("#bq").addEventListener("input",search);$("#bpr").addEventListener("change",search);$("#bo").addEventListener("input",calc);$("#bm").addEventListener("input",calc);search();calc()}
+function planTab(){const P=(D.promos||[]).filter(r=>new Date(r.start)>new Date());
+ if(!P.length){$("#plan").innerHTML=`<div class="empty">No upcoming games to plan with. Run a scan; this tab uses its prices.</div>`;return}
+ const books=[...new Set(P.map(r=>r.book))];const def=books.includes("fanatics")?"fanatics":books[0];
+ $("#plan").innerHTML=`<p class="small muted" style="max-width:800px">Tell it what bonus you have, and it builds a set of bets (one per game, so they're independent) with about the chance of cashing you pick, keeping as much of the bonus's value as it can. Prices are from the last scan (${D.last_scan?ago(D.last_scan.ts):"?"}); check each one on the bet slip.</p>
+ <div class="filters"><label>Book <select id="bpb">${books.map(b=>`<option value="${esc(b)}"${b===def?" selected":""}>${esc(BK[b]||b)}</option>`).join("")}</select></label>
+ <label>Kind <select id="bpk"><option value="bonus">Bonus bets / FanCash (stake not returned)</option><option value="credit">Site credit (stake returned, bet it once)</option></select></label>
+ <label>It comes as <select id="bpf"><option value="split">one amount I can split</option><option value="fixed">fixed bonus bets</option></select></label>
+ <label id="bpaw">Amount $<input id="bpa" type="number" min="1" step="0.01" value="${D.bonus_amount||25}" style="width:80px"></label>
+ <label id="bpmw">Up to <select id="bpm">${[1,2,3,4,5,6].map(n=>`<option${n===4?" selected":""}>${n}</option>`).join("")}</select> bets</label>
+ <label id="bpnw" hidden><input id="bpn" type="number" min="1" max="6" value="2" style="width:50px"> bets of $<input id="bpe" type="number" min="1" step="0.01" value="25" style="width:70px"> each</label>
+ <label>Chance to cash <select id="bpt">${[30,40,50,60,70,80].map(n=>`<option value="${n/100}"${n===50?" selected":""}>about ${n}%</option>`).join("")}</select></label></div>
+ <div id="bpo"></div>`;
+ const run=()=>{const bk=$("#bpb").value,kind=$("#bpk").value,fixed=$("#bpf").value==="fixed",tg=parseFloat($("#bpt").value);
+  $("#bpaw").hidden=fixed;$("#bpmw").hidden=fixed;$("#bpnw").hidden=!fixed;
+  const n=fixed?Math.max(1,Math.min(6,parseInt($("#bpn").value)||1)):0,each=parseFloat($("#bpe").value)||0,amt=fixed?n*each:(parseFloat($("#bpa").value)||0),mx=fixed?n:parseInt($("#bpm").value);
+  if(!(amt>0)){$("#bpo").innerHTML="";return}
+  // value per $1 staked: bonus bets pay profit only; site credit returns the stake on a win
+  const val=r=>kind==="bonus"?r.fair_p*(r.price-1):r.fair_p*r.price;
+  // per game keep a spread of prices (short, middle, long) so the search can hit any target chance
+  const byG={};P.filter(r=>r.book===bk).forEach(r=>{(byG[r.fixture_id]=byG[r.fixture_id]||[]).push(r)});
+  let C=[];Object.values(byG).forEach(rs=>{rs.sort((a,b)=>val(b)-val(a));const pick=[rs[0]];
+   [[0.55,1],[0.3,0.55],[0.1,0.3]].forEach(([lo,hi])=>{const x=rs.find(r=>r.fair_p>=lo&&r.fair_p<hi);if(x&&!pick.includes(x))pick.push(x)});C.push(...pick)});
+  C.sort((a,b)=>val(b)-val(a));C=C.slice(0,36);
+  if(!C.length){$("#bpo").innerHTML=`<div class="empty">No bets at ${esc(BK[bk]||bk)} in the last scan.</div>`;return}
+  const G=new Set(C.map(r=>r.fixture_id)).size,kmax=Math.min(mx,G);
+  let best=null,bestVal=null;const sizes=fixed?[kmax]:[...Array(kmax).keys()].map(i=>i+1);
+  const score=(cmb)=>{const k=cmb.length,st=fixed?each:amt/k;let miss=1,ev=0;cmb.forEach(r=>{miss*=1-r.fair_p;ev+=st*val(r)});return {cmb,hit:1-miss,ev,st}};
+  const consider=(o)=>{if(!bestVal||o.ev>bestVal.ev)bestVal=o;const d=Math.abs(o.hit-tg),bd=best?Math.abs(best.hit-tg):9;
+   if(!best||(d<=0.04&&bd<=0.04?o.ev>best.ev:d<bd-1e-9))best=o};
+  let count=0;const rec=(start,cmb,games,k)=>{if(count>200000)return;if(cmb.length===k){count++;consider(score(cmb.slice()));return}
+   for(let i=start;i<C.length;i++){const r=C[i];if(games.has(r.fixture_id))continue;games.add(r.fixture_id);cmb.push(r);rec(i+1,cmb,games,k);cmb.pop();games.delete(r.fixture_id)}};
+  sizes.forEach(k=>{count=0;rec(0,[],new Set(),k)});
+  const show=(o)=>{const rows=o.cmb.slice().sort((a,b)=>String(a.start).localeCompare(String(b.start))).map(r=>{const[l,sub]=betLabel(r);
+    const win=kind==="bonus"?o.st*(r.price-1):o.st*r.price;
+    return `<tr><td><b>${esc(l)}</b><div class="small muted">${esc(sub)} · ${game(r)} · ${t(r.start)}</div></td><td class="num">${am(r.price)}</td><td class="num">${money(o.st)}</td><td class="num">${pct(r.fair_p,0)}</td><td class="num">${money(win)}</td></tr>`}).join("");
+   let two=0;if(o.cmb.length>1){// chance of 2+ hits
+    let dp=[1];o.cmb.forEach(r=>{const nx=Array(dp.length+1).fill(0);dp.forEach((v,j)=>{nx[j]+=v*(1-r.fair_p);nx[j+1]+=v*r.fair_p});dp=nx});two=1-dp[0]-dp[1]}
+   return `<div style="overflow-x:auto"><table><thead><tr><th>Bet</th><th class="num">Odds</th><th class="num">Stake</th><th class="num">Fair chance</th><th class="num">Cash if it wins</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p><b>Chance at least one cashes: ${pct(o.hit,0)}</b>${o.cmb.length>1?` (two or more: ${pct(two,0)})`:""}. Expected cash back: <b>${money(o.ev)}</b>, ${pct(o.ev/(o.st*o.cmb.length),0)} of the ${money(o.st*o.cmb.length)}.${kind==="credit"?" Site credit's value includes the stake you get back on a win.":" If they all lose you get nothing, but nothing of yours is lost either."}</p>`};
+  if(!best){$("#bpo").innerHTML=`<div class="empty">No plan found.</div>`;return}
+  const used=fixed?best.cmb.length*each:amt;
+  let h=`<h3 style="margin-top:12px">Your plan: about ${pct(tg,0)} to cash</h3>`+(fixed&&n>G?`<p class="small">Only ${G} game${G>1?"s":""} left at ${esc(BK[bk]||bk)} in the last scan, so this uses ${G} of your ${n} bonus bets; save the rest for a later scan.</p>`:"")+show(best);
+  if(bestVal&&bestVal!==best&&bestVal.ev>best.ev*1.03)h+=`<p class="small muted">For comparison, the most valuable plan cashes ${pct(bestVal.hit,0)} of the time and is worth ${money(bestVal.ev)} on average (${pct(bestVal.ev/used,0)}): a higher chance to cash costs some value, because shorter odds pay less on a win.</p>`;
+  if(kind==="bonus"&&tg>=0.7)h+=`<p class="small muted">Bonus bets keep the least value on short odds: at a ${pct(tg,0)} target expect to keep around half the bonus.</p>`;
+  h+=`<p class="small muted">Place each bet separately (not as a parlay)${fixed?"":best.cmb.length>1?`, splitting the bonus into ${best.cmb.length} equal pieces`:""}. Not financial advice.</p>`;
+  $("#bpo").innerHTML=h};
+ ["#bpb","#bpk","#bpf","#bpa","#bpm","#bpn","#bpe","#bpt"].forEach(id=>{$(id).addEventListener("change",run);$(id).addEventListener("input",run)});run()}
 function parlaysTab(){
  const fee=new Set(D.fee_books||[]);
  // +EV legs: the board's main pick per side, reliable fair price, not suspicious
@@ -700,8 +747,8 @@ function about(){$("#about").innerHTML=`<div class="card" style="max-width:720px
 <p><b>Results</b> grade every flag against the sharp closing price. Consistently positive CLV is the best early evidence that the edges are real; win/loss records take thousands of bets to mean anything.</p>
 <p class="muted small">Research tool only. It never places bets. Not financial advice; only bet what you can afford to lose.</p></div>`}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
- ["board","odds","parlays","promos","boosts","arbs","results","about"].forEach(id=>$("#"+id).hidden=id!==b.dataset.t)});
-sub();board();oddsTab();parlaysTab();promosTab();boostsTab();arbsTab();results();about();
+ ["board","odds","parlays","promos","boosts","plan","arbs","results","about"].forEach(id=>$("#"+id).hidden=id!==b.dataset.t)});
+sub();board();oddsTab();parlaysTab();promosTab();boostsTab();planTab();arbsTab();results();about();
 if((D.settings.target_books||[]).filter(b=>!(D.fee_books||[]).includes(b)).length<2){const ab=document.querySelector('nav button[data-t="arbs"]');if(ab)ab.hidden=true}
 </script></body></html>
 """
