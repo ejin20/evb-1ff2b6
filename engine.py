@@ -56,6 +56,32 @@ class Flag:
     lag_note: str = ""    # set when the sharp book moved toward this bet and the book hasn't caught up
     confirm: str = ""     # "confirmed" / "disputed" by the second-opinion sharp book, "" if it doesn't price it
     confirm_note: str = ""
+    price_age_min: Optional[float] = None   # minutes since the book last changed this price, at scan time
+    worst_price: Optional[float] = None     # lowest decimal price that still has a small edge
+    gone_note: str = ""   # set when the book's price is old and the sharp book has moved since
+
+
+def feed_freshness(quotes: Dict[str, Any], now: datetime) -> Dict[str, Optional[float]]:
+    """Minutes between the newest price change in each book's feed and `now`. A big number means the feed is behind."""
+    out: Dict[str, Optional[float]] = {}
+    for book, fxs in (quotes or {}).items():
+        newest = None
+        for mkts in fxs.values():
+            for outs in mkts.values():
+                for players in outs.values():
+                    for q in players.values():
+                        t = parse_iso(q.changed_at) if q.changed_at else None
+                        if t is not None and (newest is None or t > newest):
+                            newest = t
+        out[book] = None if newest is None else max(0.0, (now - newest).total_seconds() / 60)
+    return out
+
+
+def worst_ok_price(fair_p: float, min_edge: float = 0.01) -> Optional[float]:
+    """Lowest decimal price that still keeps `min_edge` at the fair chance."""
+    if not fair_p or fair_p <= 0:
+        return None
+    return (1.0 + min_edge) / fair_p
 
 
 @dataclass
@@ -297,10 +323,20 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                         stale = stale_h is not None and stale_h > float(cfg.get("stale_hours", 6))
                         if stale:
                             reasons.append(f"{book}'s price hasn't changed in {stale_h:.0f} hours: it may have been pulled")
+                        age_min = None if ch is None else max(0.0, (now - ch).total_seconds() / 60)
+                        sharp_moved_since = (ch is not None and fl.sharp_changed is not None
+                                             and fl.sharp_changed > ch + timedelta(minutes=10))
+                        gone_note = ""
+                        if (not stale and sharp_moved_since and age_min is not None
+                                and age_min > float(cfg.get("stale_minutes", 60))):
+                            since = f"{age_min / 60:.1f} hours" if age_min >= 90 else f"{age_min:.0f} minutes"
+                            gone_note = (f"{book}'s price hasn't changed in {since}, but {fl.sharp_books[0]} has moved "
+                                         f"since: the price may already be gone, or the odds feed is behind")
+                            reasons.append(gone_note)
                         lag_note = ""
                         prev = prev_fair.get((fid, mid, oid, pk))
-                        if (not stale and prev is not None and p - prev >= lag_move and ch is not None
-                                and fl.sharp_changed is not None and fl.sharp_changed > ch + timedelta(minutes=10)):
+                        if (not stale and not gone_note and prev is not None and p - prev >= lag_move
+                                and sharp_moved_since):
                             mins = (now - ch).total_seconds() / 60
                             since = f"{mins / 60:.0f} hours" if mins >= 90 else f"{mins:.0f} minutes"
                             lag_note = (f"{fl.sharp_books[0]} moved toward this bet ({prev:.0%} to {p:.0%} since the "
@@ -315,8 +351,11 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                             stake=em.suggested_stake(p, eff, bankroll, kelly_mult, max_pct,
                                                      round_to=float(cfg.get("stake_round", 1.0))),
                             sharp_books=fl.sharp_books, sharp_vig=fl.sharp_vig, sharp_limit=fl.sharp_limit,
-                            suspicious=edge > suspicious_edge or stale, reasons=reasons, link=q.betslip or q.link,
-                            lag_note=lag_note))
+                            suspicious=edge > suspicious_edge or stale or bool(gone_note), reasons=reasons,
+                            link=q.betslip or q.link, lag_note=lag_note, price_age_min=age_min,
+                            worst_price=(worst_ok_price(p, float(cfg.get("worst_price_edge", 0.01)))
+                                         if not fees.get(book) else None),
+                            gone_note=gone_note))
     flags.sort(key=lambda f: f.edge, reverse=True)
     return flags
 

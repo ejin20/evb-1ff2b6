@@ -250,6 +250,8 @@ def test_end_to_end():
         check("suspicious bet is not alerted", "caesars" not in titles)
         check("player prop not sent as a phone alert", "Some Player" not in titles)
         board = open(os.path.join(tmp, "ev_data", "board.html")).read()
+        if os.environ.get("EV_BOARD_COPY"):
+            open(os.environ["EV_BOARD_COPY"], "w").write(board)
         bd = json.loads(board.split("const D=", 1)[1].split(";\nconst $=", 1)[0])
         p1 = (1 / 1.909) / (1 / 1.909 + 1 / 1.990)
         dk = [r for r in bd["promos"] if r["book"] == "draftkings"]
@@ -413,12 +415,12 @@ def test_line_moves():
                 "draftkings": {"F": {101: {1: {"0": Quote(1.95, changed_at=iso(dk_changed))},
                                             2: {"0": Quote(1.87, changed_at=iso(dk_changed))}}}}}
     cfg = {"target_books": ["draftkings"], "min_edge": 0.01}
-    q = quotes(now - timedelta(hours=2), now - timedelta(minutes=20))
+    q = quotes(now - timedelta(minutes=45), now - timedelta(minutes=20))
     fair = fair_lines(q, markets, ["pinnacle"])
     p1 = fair[("F", 101, "0")].probs[0]
     f1 = [f for f in find_flags(q, fair, fixtures, cfg, now, prev_fair={("F", 101, 1, "0"): p1 - 0.03}) if f.outcome_id == 1]
     check("flags a bet when the sharp book moved toward it after the book's last update",
-          f1 and "hasn't changed its price in 2 hours" in f1[0].lag_note, f1 and f1[0].lag_note)
+          f1 and "hasn't changed its price in 45 minutes" in f1[0].lag_note, f1 and f1[0].lag_note)
     f2 = [f for f in find_flags(q, fair, fixtures, cfg, now, prev_fair={("F", 101, 1, "0"): p1 + 0.03}) if f.outcome_id == 1]
     check("no line-move flag when the sharp book moved away from the bet", f2 and not f2[0].lag_note)
     q3 = quotes(now - timedelta(minutes=5), now - timedelta(minutes=20))
@@ -427,6 +429,23 @@ def test_line_moves():
     check("no line-move flag when the book updated after the sharp move", f3 and not f3[0].lag_note)
     f4 = [f for f in find_flags(q, fair, fixtures, cfg, now) if f.outcome_id == 1]
     check("no line-move flag without a previous scan to compare", f4 and not f4[0].lag_note)
+    q5 = quotes(now - timedelta(hours=2), now - timedelta(minutes=20))
+    f5 = [f for f in find_flags(q5, fair_lines(q5, markets, ["pinnacle"]), fixtures, cfg, now,
+                                prev_fair={("F", 101, 1, "0"): p1 - 0.03}) if f.outcome_id == 1]
+    check("a book price 2 hours old with the sharp line moved since is 'probably gone', not a line move",
+          f5 and f5[0].gone_note and not f5[0].lag_note and f5[0].suspicious, f5 and (f5[0].gone_note, f5[0].lag_note))
+    f6 = [f for f in find_flags(q5, fair_lines(q5, markets, ["pinnacle"]), fixtures, {**cfg, "stale_minutes": 180}, now,
+                                prev_fair={("F", 101, 1, "0"): p1 - 0.03}) if f.outcome_id == 1]
+    check("the 'probably gone' window follows stale_minutes", f6 and not f6[0].gone_note and f6[0].lag_note)
+    check("each flag records how old the book's price was", f1 and abs(f1[0].price_age_min - 45) < 0.01,
+          f1 and f1[0].price_age_min)
+    w = f1[0].worst_price if f1 else None
+    check("'ok to' price keeps a 1% edge and is below the quoted price",
+          w and abs(f1[0].fair_p * w - 1.01) < 1e-9 and w < f1[0].quoted_price, w)
+    from engine import feed_freshness
+    ff = feed_freshness(q5, now)
+    check("feed freshness reports minutes since each book's newest price change",
+          abs(ff["draftkings"] - 120) < 0.01 and abs(ff["pinnacle"] - 20) < 0.01, ff)
 
 
 def test_same_day():

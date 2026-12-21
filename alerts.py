@@ -62,7 +62,9 @@ def format_alert(r: Dict[str, Any]) -> Dict[str, str]:
         + ("2 sharps agree: " if r.get("confirm") == "confirmed" and r.get("tier") != "super" else "") \
         + f"{r['last_edge']:+.1%} {r['book']}: {label}"
     body = (f"{label} at {r['book']} {em.fmt_american(r['last_price'])} "
-            f"(fair {em.fmt_american(1 / r['last_fair_p'])})\n"
+            f"(fair {em.fmt_american(1 / r['last_fair_p'])})"
+            + (f", still +EV down to {em.fmt_american(r['worst_price'])}"
+               if r.get("worst_price") and r["worst_price"] < r["last_price"] else "") + "\n"
             f"{game_label(r)} · {local_time(r.get('start'))}\n"
             f"Suggested stake ${(r.get('stake') or 0):g} · board ID {r['flag_id']}"
             + (f"\n{r['lag_note']}. Bet soon: {r['book']} usually catches up." if r.get("lag_note") else "")

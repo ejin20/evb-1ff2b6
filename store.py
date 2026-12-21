@@ -54,6 +54,10 @@ class Store:
         if "confirm" not in cols:
             self.db.execute("ALTER TABLE flags ADD COLUMN confirm TEXT")
             self.db.execute("ALTER TABLE flags ADD COLUMN confirm_note TEXT")
+        if "price_age_min" not in cols:
+            self.db.execute("ALTER TABLE flags ADD COLUMN price_age_min REAL")
+            self.db.execute("ALTER TABLE flags ADD COLUMN worst_price REAL")
+            self.db.execute("ALTER TABLE flags ADD COLUMN gone_note TEXT")
         self.db.commit()
 
     # ---------------------------------------------------------- key/value cache
@@ -122,17 +126,20 @@ class Store:
             self.db.execute("""INSERT INTO flags(fixture_id, market_id, outcome_id, player_key, book, market_name,
                    outcome_name, market_type, handicap, period, player_name, first_ts, first_price, first_fair_p,
                    first_edge, stake, last_ts, last_price, last_fair_p, last_edge, seen_count, live, sharp_books,
-                   sharp_vig, sharp_limit, suspicious, betslip, lag_note, confirm, confirm_note)
+                   sharp_vig, sharp_limit, suspicious, betslip, lag_note, confirm, confirm_note,
+                   price_age_min, worst_price, gone_note)
                    VALUES (:fixture_id,:market_id,:outcome_id,:player_key,:book,:market_name,:outcome_name,
                    :market_type,:handicap,:period,:player_name,:ts,:price,:fair_p,:edge,:stake,:ts,:price,:fair_p,
-                   :edge,1,1,:sharp_books,:sharp_vig,:sharp_limit,:suspicious,:betslip,:lag_note,:confirm,:confirm_note)""",
-                {"lag_note": "", "confirm": "", "confirm_note": "", **f})
+                   :edge,1,1,:sharp_books,:sharp_vig,:sharp_limit,:suspicious,:betslip,:lag_note,:confirm,:confirm_note,
+                   :price_age_min,:worst_price,:gone_note)""",
+                {"lag_note": "", "confirm": "", "confirm_note": "", "price_age_min": None, "worst_price": None, "gone_note": "", **f})
         else:
             self.db.execute("""UPDATE flags SET last_ts=:ts, last_price=:price, last_fair_p=:fair_p, last_edge=:edge,
                    seen_count=seen_count+1, live=1, sharp_books=:sharp_books, sharp_vig=:sharp_vig,
                    sharp_limit=:sharp_limit, suspicious=:suspicious, betslip=:betslip, lag_note=:lag_note,
-                   confirm=:confirm, confirm_note=:confirm_note
-                   WHERE flag_id=:flag_id""", {"lag_note": "", "confirm": "", "confirm_note": "", **f, "flag_id": row["flag_id"]})
+                   confirm=:confirm, confirm_note=:confirm_note, price_age_min=:price_age_min,
+                   worst_price=:worst_price, gone_note=:gone_note
+                   WHERE flag_id=:flag_id""", {"lag_note": "", "confirm": "", "confirm_note": "", "price_age_min": None, "worst_price": None, "gone_note": "", **f, "flag_id": row["flag_id"]})
 
     def last_fair(self) -> Dict[tuple, float]:
         """Fair chances from the most recent scan in the database."""

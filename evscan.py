@@ -54,6 +54,9 @@ DEFAULT_CONFIG = {
     "timezone": "America/New_York",
     "min_minutes_before_start": 5,
     "stale_hours": 6,
+    "stale_minutes": 60,           # older book price + sharp moved since = probably gone
+    "worst_price_edge": 0.01,      # "still +EV down to" price keeps at least this edge
+    "feed_behind_minutes": 20,     # warn when a book's newest price change is older than this
     "lag_min_move": 0.01,
     "min_sharp_books": 1,
     "max_sharp_vig": 0.10,
@@ -362,6 +365,14 @@ def cmd_scan(args, cfg, store) -> int:
     fair = engine.fair_lines(quotes, markets, cfg["sharp_books"], cfg["devig_method"],
                              float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
     flags = engine.find_flags(quotes, fair, fixtures, cfg, now, prev_fair=store.last_fair())
+    feeds = engine.feed_freshness(quotes, now)
+    behind = float(cfg.get("feed_behind_minutes", 20))
+    store.kv_set("feed_age", {"ts": ts, "behind_minutes": behind, "books": feeds})
+    print("  feed freshness (newest price change in each book's feed): " + ", ".join(
+        f"{b} {'no timestamps' if m is None else f'{m:.0f} min ago'}"
+        + (" ** BEHIND **" if m is not None and m > behind else "") for b, m in feeds.items()))
+    print(f"  probably gone (book price over {cfg.get('stale_minutes', 60)} min old and the sharp line moved since): "
+          f"{sum(1 for f in flags if f.gone_note)} of {len(flags)} flags")
     for cb in cfg.get("confirm_books", []):
         second = engine.fair_lines(quotes, markets, [cb], cfg["devig_method"],
                                    float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
@@ -409,7 +420,8 @@ def cmd_scan(args, cfg, store) -> int:
             "player_name": q.player_name, "ts": ts, "price": f.price, "fair_p": f.fair_p, "edge": f.edge,
             "stake": f.stake, "sharp_books": ",".join(f.sharp_books), "sharp_vig": f.sharp_vig,
             "sharp_limit": f.sharp_limit, "suspicious": int(f.suspicious), "betslip": f.link,
-            "lag_note": f.lag_note, "confirm": f.confirm, "confirm_note": f.confirm_note})
+            "lag_note": f.lag_note, "confirm": f.confirm, "confirm_note": f.confirm_note,
+            "price_age_min": f.price_age_min, "worst_price": f.worst_price, "gone_note": f.gone_note})
     store.commit()
     store.finish_scan(scan_id, requests=budget.run_used, fixtures=len(fixtures), prices=len(price_rows),
                       flags=len(flags), note="; ".join(errors)[:500] or None)
@@ -449,6 +461,8 @@ def cmd_scan(args, cfg, store) -> int:
         print(f"    {f.edge:+.1%}  {f.book:<10} {em.fmt_american(f.price):>5}  fair {em.fmt_american(1 / f.fair_p):>5}"
               f"  {bet_text(f, markets.get(f.market_id) or {}, fx, names.get(str(f.player_key)))}"
               f"  ({fx.get('p1_name') or fx.get('p1_id')} v {fx.get('p2_name') or fx.get('p2_id')})"
+              + (f"  (price {f.price_age_min:.0f} min old" if f.price_age_min is not None else "  (")
+              + (f", still +EV down to {em.fmt_american(f.worst_price)})" if f.worst_price else ")")
               + ("  [BOOK BEHIND: sharp line moved]" if f.lag_note else "")
               + ("  [SUPER HIGH CONFIDENCE]" if tier(f) == "super" else
                  "  [CONFIRMED by 2 sharp books]" if f.confirm == "confirmed" else ""))

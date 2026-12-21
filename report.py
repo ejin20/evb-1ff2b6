@@ -330,6 +330,7 @@ def collect(store, cfg) -> Dict[str, Any]:
         "boosts": boost_pool(store, cfg),
         "mybets": tracker.summary(store),
         "last_scan": dict(last_scan) if last_scan else None,
+        "feeds": store.kv_get("feed_age"),
         "arbs": [a for a in (store.kv_get("arbs") or []) if str(a.get("start") or "") > now_iso],
         "arb_total": float(cfg.get("arb_total_stake", 100)),
         "requests_month": store.requests_this_month(),
@@ -407,6 +408,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pct=(x,d=1)=>x==null||isNaN(x)?"–":(x*100).toFixed(d)+"%";
 const spct=(x,d=1)=>x==null||isNaN(x)?"–":(x>0?"+":"")+(x*100).toFixed(d)+"%";
+function ageTxt(m){return m<1?"under 1 min":m<90?`${Math.round(m)} min`:`${(m/60).toFixed(1)} h`}
+function okTxt(r){return r.worst_price&&r.worst_price<r.last_price?`<div class="small muted" title="Still +EV (at least 1% edge) at this price or better. If the app shows a worse price than this, skip it.">ok to ${am(r.worst_price)}</div>`:""}
 function am(dec){if(!dec||dec<=1)return"–";const a=dec>=2?Math.round((dec-1)*100):Math.round(-100/(dec-1));return a>0?"+"+a:String(a)}
 const t=iso=>{const d=new Date(iso);return isNaN(d)?esc(iso):d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})};
 const ago=ts=>{const m=Math.round((Date.now()/1000-ts)/60);return m<60?m+"m ago":m<1440?Math.round(m/60)+"h ago":Math.round(m/1440)+"d ago"};
@@ -427,10 +430,12 @@ const isProp=r=>String(r.player_key??"0")!=="0";
 const lowConf=r=>{if(r.tier)return r.tier==="low";const S=D.settings,pr=isProp(r);return r.sharp_vig>(pr?S.prop_reliable_sharp_vig:S.reliable_sharp_vig)||(r.sharp_limit!=null&&r.sharp_limit<(pr?S.prop_low_sharp_limit:S.low_sharp_limit))};
 const STATS={points:"points",rebounds:"rebounds",assists:"assists",threes:"threes",ptsass:"pts + ast",ptsreb:"pts + reb",rebass:"reb + ast",ptsrebass:"pts + reb + ast",passyards:"passing yards",rushyards:"rushing yards",receivingyards:"receiving yards",rushrec:"rush + rec yards",receptions:"receptions",passattempts:"pass attempts",passcompletions:"completions",rushattempts:"rush attempts",passtds:"passing TDs",interceptions:"interceptions",tacass:"tackles + assists",kickingpoints:"kicking points",longestpasscomp:"longest completion",longestrushyards:"longest rush",longestreception:"longest reception",kills:"kills",headshots:"headshots"};
 const statName=mt=>{const k=String(mt||"").split("-").slice(1).join("-");return STATS[k]||k};
+function feedTxt(){const F=D.feeds;if(!F||!F.books)return"";const bad=Object.entries(F.books).filter(([b,m])=>m!=null&&m>F.behind_minutes);
+ if(!bad.length)return"";return `<div style="margin-top:6px"><span class="pill neg">feed behind</span> <span class="small">At the last scan, ${bad.map(([b,m])=>`${esc(b)}'s newest price was ${Math.round(m)} min old`).join(", ")}. Its prices on this board may already have changed: check the app before betting.</span></div>`}
 function sub(){const ls=D.last_scan;$("#sub").innerHTML=`Updated ${new Date(D.generated*1000).toLocaleString()}`+
  (ls?` · last scan ${ago(ls.ts)}: ${ls.fixtures} games, ${ls.flags} flags`:"")+
- ` · ${D.requests_month}/${D.budget} API requests this month`+
- (D.scan_url?`<div style="margin-top:8px"><a class="scanbtn" href="${esc(D.scan_url)}" target="_blank" rel="noopener">↻ Run a new scan</a> <span class="small muted">Opens GitHub: tap <b>Run workflow</b>, then the green <b>Run workflow</b> button. Reload this page in about 2 minutes. Uses 2 requests.</span></div>`:"")}
+ ` · ${D.requests_month}/${D.budget} API requests this month`+feedTxt()+
+ (D.scan_url?`<div style="margin-top:8px"><a class="scanbtn" href="${esc(D.scan_url)}" target="_blank" rel="noopener">↻ Run a new scan</a> <span class="small muted">Opens GitHub: tap <b>Run workflow</b>, then the green <b>Run workflow</b> button. Reload this page in about 2 minutes. Uses 4 requests.</span></div>`:"")}
 function board(){
  const rows=D.board;const books=[...new Set(rows.map(r=>r.book))].sort(),lgs=[...new Set(rows.map(r=>r.league))].sort();
  let h=`<div class="filters"><label>Book <select id="fb"><option value="">All</option>${books.map(b=>`<option>${esc(b)}</option>`).join("")}</select></label>
@@ -469,10 +474,11 @@ function draw(){
   if(r.confirm==="confirmed")notes.push(`<span class="pill pos" title="${esc(r.confirm_note||"")}">✓ confirmed by 2 sharp books</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.confirm==="neutral")notes.push(`<span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
   if(r.confirm==="disputed")notes.push(`<span class="pill neg" title="${esc(r.confirm_note||"")}">second sharp book disagrees</span> <span class="small muted">${esc(r.confirm_note||"")}</span><br>`);
+  if(r.gone_note)notes.push(`<span class="pill neg" title="${esc(r.gone_note)}">probably gone</span> <span class="small">${esc(r.gone_note)}.</span><br>`);
   if(r.suspicious)notes.push(`<span class="pill warnp">check line</span>`);
   if(r.tier==="super")notes.push(`<span class="pill" style="background:#1a7f37;color:#fff;font-weight:700" title="Passes the strictest checks: Pinnacle's price is tight with a real limit, and Circa independently confirms the edge">★ SUPER HIGH CONFIDENCE</span><br>`);
   if(lowConf(r))notes.push(`<span class="pill warnp" title="The sharp book's margin is high or its betting limit is low, so its fair price is a weaker benchmark">low confidence</span>`);
-  notes.push(`<span class="small muted">first seen ${ago(r.first_ts)}, in ${r.seen_count} scan${r.seen_count>1?"s":""} · sharp vig ${pct(r.sharp_vig)}</span>`);
+  notes.push(`<span class="small muted">${r.price_age_min!=null?`${esc(r.book)} price ${ageTxt(r.price_age_min)} old at the scan · `:""}first seen ${ago(r.first_ts)}, in ${r.seen_count} scan${r.seen_count>1?"s":""} · sharp vig ${pct(r.sharp_vig)}</span>`);
   const also=books.length?`<div class="small muted" style="margin-top:3px">Also at ${books.map(x=>`${bookLink(x)} ${am(x.last_price)} (${spct(x.last_edge)}, ID ${x.flag_id})`).join(", ")}</div>`:"";
   const alt=lines.length?`<details class="small" style="margin-top:4px"><summary>${lines.length} other line${lines.length>1?"s":""} on this side</summary>${
     lines.map(x=>`<div>${esc(lineTxt(x))} · ${bookLink(x)} ${am(x.last_price)} · <span class="edge">${spct(x.last_edge)}</span> · ID ${x.flag_id}</div>`).join("")}
@@ -480,10 +486,10 @@ function draw(){
   const mvs=mv.join("<br>")||'<span class="muted">no movement yet</span>';
   cards.push(`<div class="fc"><div class="fh"><span class="small muted">${t(r.start)} · ${esc(r.league||"")}</span><span class="edge">${spct(r.last_edge)}</span></div>
   <div class="small">${game(r)}</div><div style="margin:4px 0">${bet(r)}<div class="small muted">Board ID ${r.flag_id}</div>${also}${alt}</div>
-  <div class="kv"><div><span>Book</span>${bookLink(r)}</div><div><span>Price</span><b>${am(r.last_price)}</b></div><div><span>Fair</span>${am(1/r.last_fair_p)}</div><div><span>Stake</span>${stakeTxt(r.stake)}</div></div>
+  <div class="kv"><div><span>Book</span>${bookLink(r)}</div><div><span>Price</span><b>${am(r.last_price)}</b>${okTxt(r)}</div><div><span>Fair</span>${am(1/r.last_fair_p)}</div><div><span>Stake</span>${stakeTxt(r.stake)}</div></div>
   <div class="small" style="margin-top:6px">${mvs}</div><div style="margin-top:4px">${notes.join(" ")}</div></div>`);
   return `<tr><td>${t(r.start)}<div class="small muted">${esc(r.league||"")}</div></td><td>${game(r)}</td>
-  <td>${bet(r)}<div class="small muted">Board ID ${r.flag_id}</div>${also}${alt}</td><td>${bookLink(r)}</td><td class="num"><b>${am(r.last_price)}</b></td>
+  <td>${bet(r)}<div class="small muted">Board ID ${r.flag_id}</div>${also}${alt}</td><td>${bookLink(r)}</td><td class="num"><b>${am(r.last_price)}</b>${okTxt(r)}</td>
   <td class="num">${am(1/r.last_fair_p)}<div class="small muted">${pct(r.last_fair_p)}</div></td>
   <td class="num edge">${spct(r.last_edge)}</td><td class="num">${stakeTxt(r.stake)}</td>
   <td class="small">${mvs}</td><td>${notes.join(" ")}</td></tr>`}).join("");
@@ -743,6 +749,8 @@ function about(){$("#about").innerHTML=`<div class="card" style="max-width:720px
 <p><b>Movement</b>: if the fair price has moved <i>toward</i> your bet since the scanner first saw the market, the sharp market agrees with you and the book may be about to adjust. Moving away often means the edge is closing.</p>
 <p><b>Low confidence</b> means the sharp book's own margin on that market is above ${pct(D.settings.reliable_sharp_vig)} or its betting limit is under $${D.settings.low_sharp_limit}. Team totals and small-college markets often fall here: the sharp book cares less about them, so its "fair" price is a rougher guess. They are still logged and graded; the Results tab shows whether they hold up.</p>
 <p><b>Player props</b> are priced the same way as game lines, against the sharp book's own prop prices, with their own confidence limits (margin up to ${pct(D.settings.prop_reliable_sharp_vig)}, limit at least $${D.settings.prop_low_sharp_limit}). They're marked "new" and left out of phone alerts until the Results tab shows they hold up. Check the player is playing, and that both books void the bet if he doesn't.</p>
+<p><b>ok to</b> under a price is the worst price that still has at least a 1% edge. Prices often move right after a scan: if the app shows this price or better, the bet is still good; if it's worse, skip it. Each bet also shows how old the book's price was at the scan.</p>
+<p><b>Probably gone</b> means the book's price hadn't changed in over an hour while the sharp line moved. Usually the book has already fixed it, or the odds feed is behind. <b>Feed behind</b> at the top means a whole book's feed looked stale at the last scan.</p>
 <p><b>Check line</b> marks edges above the sanity limit. These are usually a mismatched line, a stale price or a market the book has already pulled.</p>
 <p><b>Results</b> grade every flag against the sharp closing price. Consistently positive CLV is the best early evidence that the edges are real; win/loss records take thousands of bets to mean anything.</p>
 <p class="muted small">Research tool only. It never places bets. Not financial advice; only bet what you can afford to lose.</p></div>`}
