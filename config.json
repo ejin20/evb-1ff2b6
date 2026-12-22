@@ -25,7 +25,8 @@
   ],
   "target_books": [
     "draftkings",
-    "fanatics"
+    "fanatics",
+    "fanduel"
   ],
   "devig_method": "multiplicative",
   "min_edge": 0.02,
