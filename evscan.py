@@ -365,6 +365,7 @@ def cmd_scan(args, cfg, store) -> int:
     fair = engine.fair_lines(quotes, markets, cfg["sharp_books"], cfg["devig_method"],
                              float(cfg["max_sharp_vig"]), bool(cfg["include_player_props"]))
     flags = engine.find_flags(quotes, fair, fixtures, cfg, now, prev_fair=store.last_fair())
+    store._last_quotes = quotes
     feeds = engine.feed_freshness(quotes, now)
     behind = float(cfg.get("feed_behind_minutes", 20))
     store.kv_set("feed_age", {"ts": ts, "behind_minutes": behind, "books": feeds})
@@ -679,6 +680,16 @@ def print_link_samples(store, n: int = 3) -> None:
         links = [r[0] for r in store.db.execute(
             "SELECT betslip FROM flags WHERE live=1 AND book=? ORDER BY last_edge DESC LIMIT ?", (book, n))]
         print(f"  link samples {book}: {links}")
+    paths = {}
+    for book, fxs in (getattr(store, "_last_quotes", None) or {}).items():
+        for fx in list(fxs.values())[:50]:
+            for m in fx.values():
+                for o in m.values():
+                    for q in o.values():
+                        if q.link and len(paths.setdefault(book, [])) < n and q.link not in paths[book]:
+                            paths[book].append(q.link)
+    for book, ps in paths.items():
+        print(f"  game-page samples {book}: {ps}")
 
 
 def print_bonus_picks(store, cfg, n: int = 8) -> None:

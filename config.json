@@ -62,5 +62,8 @@
     "circasports"
   ],
   "min_arb_profit": 0.01,
-  "arb_total_stake": 20
+  "arb_total_stake": 20,
+  "event_link_books": [
+    "fanduel"
+  ]
 }

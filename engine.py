@@ -180,15 +180,26 @@ def fix_link(url: Optional[str]) -> Optional[str]:
         return "https://sportsbook.fanatics.com/"
     if "draftkings.com/event/" in url and "outcomes=0ML" in url:
         return url.split("?", 1)[0]
-    if "sportsbook.fanduel.com/addToBetslip" in url and "marketId=" in url:
-        # FanDuel's bet-slip links take indexed parameters (marketId[0]=..&selectionId[0]=..);
-        # the plain form OddsPapi sends just opens the sportsbook home page.
-        from urllib.parse import urlsplit, parse_qs
-        q = parse_qs(urlsplit(url).query)
-        m, sel = (q.get("marketId") or [None])[0], (q.get("selectionId") or [None])[0]
-        if m and sel:
-            return f"https://sportsbook.fanduel.com/addToBetslip?marketId%5B0%5D={m}&selectionId%5B0%5D={sel}"
+    if "sportsbook.fanduel.com/addToBetslip" in url:
+        # FanDuel bet-slip IDs from the feed say "selection not added" in MA, in either format
+        return "https://sportsbook.fanduel.com/"
     return url.replace("#", "%23")
+
+
+def pick_link(book: str, q: "Quote", cfg: Dict) -> Optional[str]:
+    """Bet-slip link, or the game page for books whose bet-slip IDs don't work in the user's state
+    (config "event_link_books"; FanDuel's IDs say "selection not added" in MA)."""
+    if book in (cfg.get("event_link_books") or []):
+        ev = q.link or ""
+        if ev.startswith("/") and book == "fanduel":
+            ev = "https://sportsbook.fanduel.com" + ev
+        if ev.startswith("http"):
+            return ev
+        return EVENT_HOME.get(book) or q.betslip
+    return q.betslip or q.link
+
+
+EVENT_HOME = {"fanduel": "https://sportsbook.fanduel.com/"}
 
 
 def parse_markets(payload: Any) -> Dict[int, Dict]:
@@ -360,7 +371,7 @@ def find_flags(quotes: Dict[str, Dict], fair: Dict[Tuple[str, int, str], FairLin
                                                      round_to=float(cfg.get("stake_round", 1.0))),
                             sharp_books=fl.sharp_books, sharp_vig=fl.sharp_vig, sharp_limit=fl.sharp_limit,
                             suspicious=edge > suspicious_edge or stale or bool(gone_note), reasons=reasons,
-                            link=q.betslip or q.link, lag_note=lag_note, price_age_min=age_min,
+                            link=pick_link(book, q, cfg), lag_note=lag_note, price_age_min=age_min,
                             worst_price=(worst_ok_price(p, float(cfg.get("worst_price_edge", 0.01)))
                                          if not fees.get(book) else None),
                             gone_note=gone_note))

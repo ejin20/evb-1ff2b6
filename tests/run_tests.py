@@ -498,8 +498,12 @@ def test_second_opinion():
 def test_fanduel_links():
     from engine import fix_link
     u = fix_link("https://sportsbook.fanduel.com/addToBetslip?marketId=734.203776842&selectionId=4399086")
-    check("FanDuel bet-slip links use indexed parameters",
-          u == "https://sportsbook.fanduel.com/addToBetslip?marketId%5B0%5D=734.203776842&selectionId%5B0%5D=4399086", u)
+    from engine import pick_link, Quote
+    qq = Quote(price=2.0, active=True, betslip="https://sportsbook.fanduel.com/addToBetslip?x", link="/basketball/nba/a-b-123")
+    check("event_link_books send FanDuel to the game page",
+          pick_link("fanduel", qq, {"event_link_books": ["fanduel"]}) == "https://sportsbook.fanduel.com/basketball/nba/a-b-123")
+    check("other books keep bet-slip links", pick_link("draftkings", qq, {"event_link_books": ["fanduel"]}) == qq.betslip)
+    check("old FanDuel bet-slip links fall back to the FanDuel home page", u == "https://sportsbook.fanduel.com/", u)
 
 
 if __name__ == "__main__":
