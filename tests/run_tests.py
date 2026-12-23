@@ -495,6 +495,13 @@ def test_second_opinion():
           report.low_confidence(0.03, 1000, "0", {}, "disputed") and not report.low_confidence(0.03, 1000, "0", {}, "confirmed"))
 
 
+def test_fanduel_links():
+    from engine import fix_link
+    u = fix_link("https://sportsbook.fanduel.com/addToBetslip?marketId=734.203776842&selectionId=4399086")
+    check("FanDuel bet-slip links use indexed parameters",
+          u == "https://sportsbook.fanduel.com/addToBetslip?marketId%5B0%5D=734.203776842&selectionId%5B0%5D=4399086", u)
+
+
 if __name__ == "__main__":
     test_math()
     test_engine_parsing()
@@ -507,6 +514,7 @@ if __name__ == "__main__":
     test_line_moves()
     test_same_day()
     test_second_opinion()
+    test_fanduel_links()
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:
         print("Failed: " + "; ".join(FAILED))

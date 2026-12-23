@@ -180,6 +180,14 @@ def fix_link(url: Optional[str]) -> Optional[str]:
         return "https://sportsbook.fanatics.com/"
     if "draftkings.com/event/" in url and "outcomes=0ML" in url:
         return url.split("?", 1)[0]
+    if "sportsbook.fanduel.com/addToBetslip" in url and "marketId=" in url:
+        # FanDuel's bet-slip links take indexed parameters (marketId[0]=..&selectionId[0]=..);
+        # the plain form OddsPapi sends just opens the sportsbook home page.
+        from urllib.parse import urlsplit, parse_qs
+        q = parse_qs(urlsplit(url).query)
+        m, sel = (q.get("marketId") or [None])[0], (q.get("selectionId") or [None])[0]
+        if m and sel:
+            return f"https://sportsbook.fanduel.com/addToBetslip?marketId%5B0%5D={m}&selectionId%5B0%5D={sel}"
     return url.replace("#", "%23")
 
 
