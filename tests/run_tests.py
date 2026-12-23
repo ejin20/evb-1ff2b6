@@ -129,7 +129,7 @@ def test_links_and_stale():
           engine.fix_link("https://pointsbet.com.au/sports/3012129") == "https://sportsbook.fanatics.com/")
     check("old-style DraftKings IDs (0ML) open the game page",
           engine.fix_link("https://sportsbook.draftkings.com/event/9?outcomes=0ML87387249_1") == "https://sportsbook.draftkings.com/event/9")
-    o = "https://sportsbook.fanduel.com/addToBetslip?id=12#34"
+    o = "https://sportsbook.example.com/addToBetslip?id=12#34"
     check("'#' in other books' bet links is encoded", engine.fix_link(o) == o.replace("#", "%23"))
     check("links without '#' are unchanged", engine.fix_link("https://x/e?outcomes=0ML1_3") == "https://x/e?outcomes=0ML1_3")
     m = engine.parse_markets(mock_server.MARKETS)
