@@ -15,6 +15,8 @@ ET = ZoneInfo("America/New_York")
 DAILY = [(17, 30)]   # midday scan dropped Dec 14 to fit Fanatics + Circa in the budget
 SUNDAY = [(14, 45)]
 OPEN_HOURS = 5
+# Scheduled runs skip before this date (ET), e.g. when the month's API requests are used up.
+PAUSE_UNTIL = dt.date(2027, 1, 1)
 
 
 def slot_start(now):
@@ -39,6 +41,8 @@ def last_scan_ts(db):
 def decide(now, last_ts, event):
     if event == "workflow_dispatch":
         return True, "started by hand"
+    if PAUSE_UNTIL and now.date() < PAUSE_UNTIL:
+        return False, f"scheduled scans paused until {PAUSE_UNTIL:%b %d} (out of API requests this month)"
     s = slot_start(now)
     label = s.strftime("%I:%M %p").lstrip("0") if s else ""
     if s is None or now - s > dt.timedelta(hours=OPEN_HOURS):
