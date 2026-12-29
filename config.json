@@ -25,7 +25,6 @@
   ],
   "target_books": [
     "draftkings",
-    "fanatics",
     "fanduel"
   ],
   "devig_method": "multiplicative",
